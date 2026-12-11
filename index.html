@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Barovia — 3D Macro Diorama Atlas (Curse of Strahd: Reloaded)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700&family=Cinzel:wght@500;600;700&family=Crimson+Text:ital,wght@0,400;0,600;1,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="mode-player">
+  <!-- ==================== FULL-BLEED 3D DIORAMA STAGE ==================== -->
+  <div id="diorama-stage" class="diorama-stage">
+    <div id="diorama-canvas-host" class="diorama-canvas-host"></div>
+
+    <!-- Macro-Lens Tilt-Shift Bokeh Depth-of-Field Layers -->
+    <div id="bokeh-top" class="bokeh-plane bokeh-top" aria-hidden="true"></div>
+    <div id="bokeh-bottom" class="bokeh-plane bokeh-bottom" aria-hidden="true"></div>
+    <div class="macro-vignette" aria-hidden="true"></div>
+
+    <!-- Crisp 3D-Projected Floating Story & Landmark Labels -->
+    <div id="labels-overlay" class="labels-overlay"></div>
+  </div>
+
+  <!-- ==================== MINIMAL FLOATING TOP HUD ==================== -->
+  <header class="floating-top-left">
+    <h1 class="atlas-title">BAROVIA</h1>
+    <div class="atlas-date-line">
+      <span id="hud-day">Day 4</span>
+      <span class="dot">·</span>
+      <span id="hud-barovian-date">Octyavr 30</span>
+      <span class="dot">·</span>
+      <span id="hud-moon">🌖</span>
+    </div>
+    <div class="mini-tools-row">
+      <button id="btn-tool-pin" class="mini-tool-pill" type="button" title="Drop Custom Field Pin on Revealed Terrain (P)">📍 Pin</button>
+      <button id="btn-tool-ruler" class="mini-tool-pill" type="button" title="Measure Distance & Overland Travel Time (R)">📏 Ruler</button>
+      <button id="btn-tarokka" class="mini-tool-pill" type="button" title="Open Madam Eva's Tarokka Reading Tracker (T)">🃏 Tarokka</button>
+    </div>
+  </header>
+
+  <!-- Active Tool / Ruler / Toast Banner -->
+  <div id="tool-banner" class="tool-banner hidden">
+    <span id="tool-banner-text"></span>
+    <button id="btn-clear-tool" class="dm-jump-btn" type="button">Done</button>
+  </div>
+
+  <div class="floating-top-right">
+    <button id="btn-audio" class="glass-pill audio-pill" type="button" title="Toggle Gothic Ambience & Sound Effects (Muted by default)">🔇</button>
+    <button id="btn-compass" class="glass-pill compass-pill" type="button" title="Reset North & View (N)">
+      <span class="compass-arrow" id="compass-arrow">▲</span>
+      <span class="compass-n">N</span>
+    </button>
+    <div class="mode-toggle-group" role="group" aria-label="Switch Mode">
+      <button id="btn-mode-player" class="mode-seg-btn active" type="button" title="Cartographer View (Opaque Fog of War)">🧭 Cartographer</button>
+      <button id="btn-mode-dm" class="mode-seg-btn" type="button" title="DM View (Peek through fog & unlock Reloaded arcs)">👁️ DM Mode</button>
+    </div>
+    <button id="btn-dm-drawer-toggle" class="glass-pill dm-arcs-pill hidden" type="button" title="Open / Close Strahd Reloaded Arcs Drawer">📜 Arcs</button>
+  </div>
+
+  <!-- Subtle First-Use Gesture Hint (fades after interaction) -->
+  <div id="gesture-hint" class="gesture-hint">
+    Drag to move &nbsp;·&nbsp; Scroll to zoom into 3D &nbsp;·&nbsp; Right-drag to spin
+  </div>
+
+  <!-- ==================== HOVER STORY PREVIEW TOOLTIP ==================== -->
+  <div id="event-tooltip" class="event-tooltip hidden" role="tooltip">
+    <div class="evt-tip-meta" id="evt-tip-meta"></div>
+    <div class="evt-tip-title" id="evt-tip-title"></div>
+    <div class="evt-tip-lore" id="evt-tip-lore"></div>
+  </div>
+
+  <!-- ==================== MINIMAL FLOATING CHRONICLE CARD ==================== -->
+  <aside id="chronicle-card" class="chronicle-card hidden" aria-label="Story Chronicle & Field Notes">
+    <button id="btn-close-chronicle" class="card-close-btn" type="button" title="Close (Esc)">✕</button>
+    <div class="chronicle-kicker" id="chronicle-kicker"></div>
+    <h2 class="chronicle-title" id="chronicle-title"></h2>
+    <div class="chronicle-sub" id="chronicle-sub"></div>
+    <p class="chronicle-desc" id="chronicle-desc"></p>
+    <label class="chronicle-notes-label" for="chronicle-notes">
+      <span>Cartographer's Notes</span>
+      <span class="saved-hint">Auto-saved</span>
+    </label>
+    <textarea id="chronicle-notes" class="chronicle-textarea" rows="3" placeholder="Jot down Tarokka draws, NPCs, clues, or table moments..."></textarea>
+  </aside>
+
+  <!-- ==================== COMPACT SLIDE-OUT DM DRAWER ==================== -->
+  <aside id="dm-drawer" class="dm-drawer hidden" aria-label="DM Campaign Controls">
+    <div class="dm-drawer-head">
+      <div>
+        <h2>DM · Strahd Reloaded</h2>
+        <span class="dm-head-sub">Unlock arcs to part the 3D Mists</span>
+      </div>
+      <button id="btn-close-dm-drawer" class="card-close-btn" type="button" title="Hide DM Drawer">✕</button>
+    </div>
+
+    <div class="dm-controls-strip">
+      <div class="dm-fog-row">
+        <label for="dm-fog-slider">Mist Opacity</label>
+        <span id="dm-fog-val">35%</span>
+      </div>
+      <input id="dm-fog-slider" type="range" min="0" max="85" value="35" />
+
+      <div class="dm-weather-row" role="group" aria-label="Barovia Weather Mood">
+        <button class="weather-btn active" data-weather="moonlit" type="button" title="Moonlit Fog">🌙 Moonlit</button>
+        <button class="weather-btn" data-weather="dusk" type="button" title="Overcast Dusk">🌥️ Dusk</button>
+        <button class="weather-btn" data-weather="storm" type="button" title="Rolling Thunderstorm">⛈️ Storm</button>
+        <button class="weather-btn" data-weather="bloodmoon" type="button" title="Blood Moon">🩸 Blood</button>
+      </div>
+
+      <div class="dm-btn-row">
+        <button id="btn-dm-brush" class="dm-mini-btn" type="button" title="Click anywhere on terrain to clear a custom mist pocket (F)">🌫️ Fog Brush</button>
+        <button id="btn-dm-clear-brushes" class="dm-mini-btn" type="button" title="Remove all custom fog brush clearings">Clear Brushes</button>
+      </div>
+
+      <div class="dm-btn-row">
+        <button id="btn-copy-sync" class="dm-jump-btn" style="flex:1.4;" type="button" title="Copy shareable Player Link with all unlocked arcs, notes & Tarokka">🔗 Copy Player Link</button>
+        <button id="btn-export" class="dm-mini-btn" type="button" title="Export Save JSON">💾 JSON</button>
+        <button id="btn-import" class="dm-mini-btn" type="button" title="Load Save JSON">📂</button>
+        <input id="file-import-input" type="file" accept=".json,application/json" hidden />
+        <button id="btn-dm-reset" class="dm-mini-btn dm-danger" type="button" title="Reset to Day 1">↺</button>
+      </div>
+    </div>
+
+    <div id="dm-milestones-list" class="dm-milestones-list"></div>
+  </aside>
+
+  <!-- ==================== FLOATING BOTTOM TIMELINE RIBBON ==================== -->
+  <footer class="timeline-ribbon" aria-label="Campaign Timeline">
+    <div class="timeline-top-row">
+      <button id="btn-play" class="play-btn" type="button" title="Replay Journey Day-by-Day">▶</button>
+
+      <div class="timeline-meta">
+        <div class="timeline-story-now" id="timeline-story-now">Arc D: St. Andral's Feast</div>
+        <div class="timeline-stats-line">
+          <span id="stat-barovia">4 Days in Barovia</span>
+          <span class="dot">·</span>
+          <span id="stat-travel">14.6 mi traveled (~4.9 hrs)</span>
+        </div>
+      </div>
+
+      <div class="timeline-scrubber">
+        <input id="timeline-slider" class="timeline-slider" type="range" min="1" max="4" value="4" aria-label="Timeline Day" />
+      </div>
+    </div>
+
+    <!-- Full Clickable Milestone Strip (shows every unlocked arc; DM sees all 21 Reloaded arcs) -->
+    <div id="timeline-chips" class="timeline-chips" aria-label="Campaign Story Milestones"></div>
+  </footer>
+
+  <!-- ==================== TAROKKA READING TRACKER DRAWER ==================== -->
+  <aside id="tarokka-drawer" class="tarokka-drawer hidden" aria-label="Madam Eva's Tarokka Reading">
+    <div class="dm-drawer-head">
+      <div>
+        <h2>🃏 Madam Eva’s Tarokka Reading</h2>
+        <span class="dm-head-sub">Track fortunes, riddles &amp; suspected locations</span>
+      </div>
+      <button id="btn-close-tarokka" class="card-close-btn" type="button" title="Close">✕</button>
+    </div>
+    <div id="tarokka-list" class="dm-milestones-list"></div>
+  </aside>
+
+  <!-- ==================== CUSTOM FIELD PIN MODAL ==================== -->
+  <div id="pin-modal" class="pass-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="pin-modal-title">
+    <form id="pin-form" class="pass-modal-card">
+      <h2 id="pin-modal-title">📍 Drop Cartographer Pin</h2>
+      <input type="hidden" id="pin-id" />
+      <input type="hidden" id="pin-x" />
+      <input type="hidden" id="pin-y" />
+      <input id="pin-title" class="pin-text-input" type="text" required maxlength="42" placeholder="Pin label (e.g., Vistani Informant, Ambush...)" />
+      <select id="pin-category" class="pin-text-input">
+        <option value="clue">✦ Tarokka Clue</option>
+        <option value="rumor">✉ NPC / Rumor</option>
+        <option value="danger">☠ Danger / Ambush</option>
+        <option value="camp">⛺ Campsite</option>
+        <option value="note">✎ Field Note</option>
+      </select>
+      <textarea id="pin-notes" class="chronicle-textarea" rows="3" placeholder="Cartographer observations..."></textarea>
+      <div class="pass-actions">
+        <button id="btn-pin-delete" class="dm-mini-btn dm-danger hidden" type="button">Delete</button>
+        <button id="btn-pin-cancel" class="dm-mini-btn" type="button">Cancel</button>
+        <button class="dm-jump-btn pass-submit-btn" type="submit">Save Pin</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- ==================== DM PASSWORD MODAL ==================== -->
+  <div id="dm-pass-modal" class="pass-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="dm-pass-title">
+    <form id="dm-pass-form" class="pass-modal-card">
+      <h2 id="dm-pass-title">🔒 Dungeon Master Access</h2>
+      <p class="pass-modal-sub">Enter the DM passcode to part the Mists and manage Strahd Reloaded milestones.</p>
+      <input
+        id="dm-pass-input"
+        class="pass-input"
+        type="password"
+        inputmode="numeric"
+        autocomplete="off"
+        placeholder="Enter passcode..."
+        required
+      />
+      <div id="dm-pass-error" class="pass-error hidden">Incorrect passcode. Try again.</div>
+      <div class="pass-actions">
+        <button id="btn-pass-cancel" class="dm-mini-btn" type="button">Cancel</button>
+        <button class="dm-jump-btn pass-submit-btn" type="submit">Unlock DM Mode</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Three.js UMD (works seamlessly on file:// and http:// with zero build step) -->
+  <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+  <script src="js/baroviaData.js"></script>
+  <script src="js/reloadedTimeline.js"></script>
+  <script src="js/gothicAssets.js"></script>
+  <script src="js/soundscape.js"></script>
+  <script src="js/diorama3d.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

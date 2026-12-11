@@ -1,0 +1,1247 @@
+// ============================================================================
+// Barovia 3D Macro Diorama Atlas — Minimal Intuitive Controller
+// ============================================================================
+
+(() => {
+  const STORAGE_KEY = 'barovia_diorama_reloaded_v5';
+  const DM_PASSCODE = '328432';
+  const DATA = window.BAROVIA_DATA;
+  const TIMELINE = window.RELOADED_TIMELINE;
+
+  // Custom gothic woodcut SVG emblems for each of Madam Eva's 5 Tarokka cards
+  const TAROKKA_EMBLEMS = {
+    'card-1': '<svg class="tarokka-woodcut" viewBox="0 0 64 64"><path d="M16 46 L48 14 M42 14 L48 14 L48 20"/><path d="M22 24 L26 16 L32 22 L38 16 L42 24 Z"/><path d="M20 42 L26 48 M44 48 L22 26"/><circle cx="32" cy="32" r="24" stroke-dasharray="2,3" opacity="0.45"/></svg>', // The Traitor (Dagger & Crown)
+    'card-2': '<svg class="tarokka-woodcut" viewBox="0 0 64 64"><path d="M32 10 L48 18 V34 C48 45 40 52 32 56 C24 52 16 45 16 34 V18 Z"/><path d="M32 16 V48 M22 28 H42"/><circle cx="32" cy="28" r="4"/></svg>', // The Myrmidon (Shield & Sword)
+    'card-3': '<svg class="tarokka-woodcut" viewBox="0 0 64 64"><path d="M32 10 C42 18 46 28 42 42 H22 C18 28 22 18 32 10 Z"/><path d="M32 18 V38 M25 27 H39"/><path d="M20 46 H44 M24 52 H40"/></svg>', // The Bishop (Miter & Cross)
+    'card-4': '<svg class="tarokka-woodcut" viewBox="0 0 64 64"><path d="M38 16 A16 16 0 1 0 38 46 A12 12 0 1 1 38 16 Z"/><path d="M12 38 Q22 33 32 38 T52 38"/><path d="M16 46 Q26 42 36 46 T50 46"/></svg>', // The Mists (Crescent & Swirling Fog)
+    'card-5': '<svg class="tarokka-woodcut" viewBox="0 0 64 64"><path d="M16 14 H48 M32 10 V20"/><path d="M20 14 L24 38 M44 14 L40 38 M32 14 V30"/><circle cx="32" cy="33" r="4"/><path d="M24 39 L32 37 L40 39 L36 52 H28 Z"/></svg>' // The Marionette (Crossbar & Strings)
+  };
+  const flippedTarokka = new Set();
+
+  // Spoiler-free Madam Eva Tarokka Reading slots tailored to this campaign
+  const TAROKKA_SLOTS = [
+    {
+      id: 'card-1',
+      cardName: 'I. The Traitor',
+      reading: 'A symbol of treachery and hidden betrayal. Knowledge of the ancient vampire’s past lies where darkness masks true allegiance.'
+    },
+    {
+      id: 'card-2',
+      cardName: 'II. The Myrmidon',
+      reading: 'A mark of loyalty and martial devotion. A stalwart champion or guardian holds the key to reclaiming this sacred relic.'
+    },
+    {
+      id: 'card-3',
+      cardName: 'III. The Bishop',
+      reading: 'A sign of faith, corruption, and fallen grace. The blade of sunlight rests within hallowed—or desecrated—ground.'
+    },
+    {
+      id: 'card-4',
+      cardName: 'IV. The Mists',
+      reading: 'An unpredictable ally shrouded in mystery and wandering paths, whose fate is deeply tangled with the shifting mists of Barovia.'
+    },
+    {
+      id: 'card-5',
+      cardName: 'V. The Marionette',
+      reading: 'The master of Ravenloft awaits in a place of strings, illusions, and hollow mimicry.'
+    }
+  ];
+
+  function createDefaultState() {
+    const milestoneDays = {};
+    for (const m of TIMELINE.MILESTONES) {
+      milestoneDays[m.id] = m.defaultDay;
+    }
+    const tarokka = {};
+    for (const s of TAROKKA_SLOTS) {
+      tarokka[s.id] = { notes: '', locationId: '', identified: false, found: false };
+    }
+    return {
+      version: 5,
+      mode: 'player', // 'player' | 'dm'
+      dmFogOpacity: 0.35,
+      weatherMood: 'moonlit',
+      unlockedMilestones: ['arc-a', 'arc-b', 'arc-c', 'arc-d'],
+      unlockedSubStops: [],
+      milestoneDays,
+      scrubDay: 4,
+      customReveals: [],
+      pins: [],
+      tarokka,
+      notesByLocation: {
+        'eastern-gates': 'Survived the werewolf ambush on Octyavr 27, found the skeletal rider with Kolyan’s plea, and passed through the rusted Old Svalich Gates.',
+        'tser-pool': 'Madam Eva read the five Tarokka cards beside the bonfire: The Traitor, The Myrmidon, The Bishop, The Mists, and The Marionette.',
+        'vallaki': 'Reached the palisades of Vallaki on Day 4.'
+      },
+      notesByEvent: {
+        'evt-tarokka': 'Madam Eva drew The Traitor, The Myrmidon, The Bishop, The Mists, and The Marionette. Open the Tarokka drawer to track theories and discoveries.'
+      }
+    };
+  }
+
+  let state = loadState();
+  let playTimer = null;
+  let activeChronicle = null; // { kind: 'story' | 'location', id }
+  let activeTool = 'pan'; // 'pan' | 'pin' | 'ruler' | 'dm-reveal'
+  let gestureFaded = false;
+
+  // Decode Player Sync snapshot from URL hash (#s=...) if present
+  function decodeHashSnapshot() {
+    try {
+      const h = window.location.hash || '';
+      if (!h.startsWith('#s=')) return null;
+      const b64 = h.slice(3);
+      const json = decodeURIComponent(escape(atob(b64)));
+      return JSON.parse(json);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function encodeStateToHash(st) {
+    const payload = {
+      unlockedMilestones: st.unlockedMilestones,
+      unlockedSubStops: st.unlockedSubStops || [],
+      milestoneDays: st.milestoneDays,
+      scrubDay: st.scrubDay,
+      weatherMood: st.weatherMood,
+      customReveals: st.customReveals,
+      pins: st.pins,
+      tarokka: st.tarokka,
+      notesByLocation: st.notesByLocation,
+      notesByEvent: st.notesByEvent
+    };
+    const json = JSON.stringify(payload);
+    return '#s=' + btoa(unescape(encodeURIComponent(json)));
+  }
+
+  function loadState() {
+    const defaults = createDefaultState();
+    const fromHash = decodeHashSnapshot();
+    if (fromHash && Array.isArray(fromHash.unlockedMilestones)) {
+      const merged = {
+        ...defaults,
+        ...fromHash,
+        mode: 'player',
+        milestoneDays: { ...defaults.milestoneDays, ...(fromHash.milestoneDays || {}) },
+        tarokka: { ...defaults.tarokka, ...(fromHash.tarokka || {}) },
+        notesByLocation: { ...defaults.notesByLocation, ...(fromHash.notesByLocation || {}) },
+        notesByEvent: { ...defaults.notesByEvent, ...(fromHash.notesByEvent || {}) },
+        customReveals: Array.isArray(fromHash.customReveals) ? fromHash.customReveals : [],
+        pins: Array.isArray(fromHash.pins) ? fromHash.pins : [],
+        unlockedSubStops: Array.isArray(fromHash.unlockedSubStops) ? fromHash.unlockedSubStops : []
+      };
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(merged)); } catch (_) {}
+      return merged;
+    }
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return defaults;
+      const parsed = JSON.parse(raw);
+      return {
+        ...defaults,
+        ...parsed,
+        mode: 'player', // Always start in Cartographer mode on page load so DM mode stays password-protected
+        milestoneDays: { ...defaults.milestoneDays, ...(parsed.milestoneDays || {}) },
+        tarokka: { ...defaults.tarokka, ...(parsed.tarokka || {}) },
+        notesByLocation: { ...defaults.notesByLocation, ...(parsed.notesByLocation || {}) },
+        notesByEvent: { ...defaults.notesByEvent, ...(parsed.notesByEvent || {}) },
+        customReveals: Array.isArray(parsed.customReveals) ? parsed.customReveals : [],
+        pins: Array.isArray(parsed.pins) ? parsed.pins : [],
+        unlockedSubStops: Array.isArray(parsed.unlockedSubStops) ? parsed.unlockedSubStops : []
+      };
+    } catch (_) {
+      return defaults;
+    }
+  }
+
+  function saveState() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch (_) {}
+  }
+
+  function getMilestoneDay(m) {
+    const custom = Number(state.milestoneDays[m.id]);
+    return Number.isFinite(custom) && custom >= 1 ? Math.floor(custom) : m.defaultDay;
+  }
+
+  function getMaxCampaignDay() {
+    let maxDay = 1;
+    const subSet = new Set(state.unlockedSubStops || []);
+    for (const m of TIMELINE.MILESTONES) {
+      const hasSub = (m.subStops || []).some((s) => subSet.has(s.id));
+      if (state.unlockedMilestones.includes(m.id) || hasSub) {
+        maxDay = Math.max(maxDay, getMilestoneDay(m));
+      }
+    }
+    return maxDay;
+  }
+
+  function computeViewState() {
+    const maxDay = getMaxCampaignDay();
+    if (state.scrubDay > maxDay) state.scrubDay = maxDay;
+    if (state.scrubDay < 1) state.scrubDay = 1;
+
+    const currentDay = state.scrubDay;
+    const subSet = new Set(state.unlockedSubStops || []);
+
+    // Gather all fully unlocked arcs AND partially unlocked mid-arc sub-stops
+    const activeEntries = [];
+    for (const m of TIMELINE.MILESTONES) {
+      const fullArc = state.unlockedMilestones.includes(m.id);
+      if (fullArc) {
+        activeEntries.push({ milestone: m, isFull: true, activeSubs: m.subStops || [] });
+      } else if (m.subStops && m.subStops.length > 0) {
+        const subs = m.subStops.filter((s) => subSet.has(s.id));
+        if (subs.length > 0) {
+          activeEntries.push({ milestone: m, isFull: false, activeSubs: subs });
+        }
+      }
+    }
+    activeEntries.sort((a, b) => getMilestoneDay(a.milestone) - getMilestoneDay(b.milestone));
+
+    const revealZones = [];
+    const unlockedLocationIds = new Set();
+    const fullTrailPoints = [];
+    const unlockedEventIds = new Set();
+
+    const appendPath = (targetArr, seg) => {
+      if (!seg) return;
+      for (const pt of seg) {
+        const last = targetArr[targetArr.length - 1];
+        if (!last || last[0] !== pt[0] || last[1] !== pt[1]) targetArr.push(pt);
+      }
+    };
+
+    for (const entry of activeEntries) {
+      const m = entry.milestone;
+      if (entry.isFull) {
+        for (const z of m.revealZones) revealZones.push(z);
+        for (const locId of m.locations) unlockedLocationIds.add(locId);
+        appendPath(fullTrailPoints, m.pathSegment);
+        for (const ev of TIMELINE.STORY_EVENTS || []) {
+          if (ev.milestoneId === m.id) unlockedEventIds.add(ev.id);
+        }
+      } else {
+        // Partial mid-arc unlock: reveal ONLY the checked sub-stops!
+        for (const s of entry.activeSubs) {
+          for (const z of s.revealZones || []) revealZones.push(z);
+          for (const locId of s.locations || []) unlockedLocationIds.add(locId);
+          for (const eid of s.storyEventIds || []) unlockedEventIds.add(eid);
+          appendPath(fullTrailPoints, s.pathSegment);
+        }
+      }
+    }
+
+    // Include DM Fog Brush custom clearings
+    for (const r of state.customReveals || []) {
+      revealZones.push(r);
+    }
+
+    // Track party position & travel distance up to the scrubbed day
+    let partyPos = null;
+    let latestMilestone = null;
+    const trailUpToSelectedDay = [];
+    const reachedBySelectedDay = [];
+
+    for (const entry of activeEntries) {
+      const m = entry.milestone;
+      if (getMilestoneDay(m) > currentDay) continue;
+      reachedBySelectedDay.push(m);
+      if (entry.isFull) {
+        latestMilestone = m;
+        if (m.partyPos) partyPos = m.partyPos;
+        appendPath(trailUpToSelectedDay, m.pathSegment);
+      } else {
+        const lastSub = entry.activeSubs[entry.activeSubs.length - 1];
+        latestMilestone = { ...m, title: lastSub.title };
+        if (lastSub.partyPos) partyPos = lastSub.partyPos;
+        for (const s of entry.activeSubs) appendPath(trailUpToSelectedDay, s.pathSegment);
+      }
+    }
+
+    const storyEvents = (TIMELINE.STORY_EVENTS || [])
+      .filter((e) => unlockedEventIds.has(e.id))
+      .map((e) => {
+        const m = TIMELINE.MILESTONES.find((x) => x.id === e.milestoneId);
+        return { ...e, day: m ? getMilestoneDay(m) : 1 };
+      });
+
+    return {
+      isDmMode: state.mode === 'dm',
+      dmFogOpacity: state.dmFogOpacity,
+      weatherMood: state.weatherMood || 'moonlit',
+      currentDay,
+      maxDay,
+      activeMilestones: reachedBySelectedDay,
+      latestMilestone,
+      revealZones,
+      unlockedLocationIds,
+      trailPoints: fullTrailPoints,
+      trailUpToSelectedDay,
+      partyPos,
+      storyEvents,
+      pins: state.pins || []
+    };
+  }
+
+  // ==================== DOM REFERENCES ====================
+  const dom = {
+    body: document.body,
+    canvasHost: document.getElementById('diorama-canvas-host'),
+    labelsOverlay: document.getElementById('labels-overlay'),
+    hudDay: document.getElementById('hud-day'),
+    hudBarovianDate: document.getElementById('hud-barovian-date'),
+    hudMoon: document.getElementById('hud-moon'),
+    btnCompass: document.getElementById('btn-compass'),
+    btnAudio: document.getElementById('btn-audio'),
+    compassArrow: document.getElementById('compass-arrow'),
+    btnModePlayer: document.getElementById('btn-mode-player'),
+    btnModeDm: document.getElementById('btn-mode-dm'),
+    btnDmDrawerToggle: document.getElementById('btn-dm-drawer-toggle'),
+    gestureHint: document.getElementById('gesture-hint'),
+    eventTooltip: document.getElementById('event-tooltip'),
+    evtTipMeta: document.getElementById('evt-tip-meta'),
+    evtTipTitle: document.getElementById('evt-tip-title'),
+    evtTipLore: document.getElementById('evt-tip-lore'),
+    chronicleCard: document.getElementById('chronicle-card'),
+    btnCloseChronicle: document.getElementById('btn-close-chronicle'),
+    chronicleKicker: document.getElementById('chronicle-kicker'),
+    chronicleTitle: document.getElementById('chronicle-title'),
+    chronicleSub: document.getElementById('chronicle-sub'),
+    chronicleDesc: document.getElementById('chronicle-desc'),
+    chronicleNotes: document.getElementById('chronicle-notes'),
+    dmDrawer: document.getElementById('dm-drawer'),
+    btnCloseDmDrawer: document.getElementById('btn-close-dm-drawer'),
+    dmFogSlider: document.getElementById('dm-fog-slider'),
+    dmFogVal: document.getElementById('dm-fog-val'),
+    dmMilestonesList: document.getElementById('dm-milestones-list'),
+    btnExport: document.getElementById('btn-export'),
+    btnImport: document.getElementById('btn-import'),
+    fileImportInput: document.getElementById('file-import-input'),
+    btnDmReset: document.getElementById('btn-dm-reset'),
+    btnPlay: document.getElementById('btn-play'),
+    timelineStoryNow: document.getElementById('timeline-story-now'),
+    statBarovia: document.getElementById('stat-barovia'),
+    statTravel: document.getElementById('stat-travel'),
+    timelineChips: document.getElementById('timeline-chips'),
+    timelineSlider: document.getElementById('timeline-slider'),
+    dmPassModal: document.getElementById('dm-pass-modal'),
+    dmPassForm: document.getElementById('dm-pass-form'),
+    dmPassInput: document.getElementById('dm-pass-input'),
+    dmPassError: document.getElementById('dm-pass-error'),
+    btnPassCancel: document.getElementById('btn-pass-cancel'),
+    btnToolPin: document.getElementById('btn-tool-pin'),
+    btnToolRuler: document.getElementById('btn-tool-ruler'),
+    btnTarokka: document.getElementById('btn-tarokka'),
+    toolBanner: document.getElementById('tool-banner'),
+    toolBannerText: document.getElementById('tool-banner-text'),
+    btnClearTool: document.getElementById('btn-clear-tool'),
+    weatherBtns: document.querySelectorAll('.weather-btn'),
+    btnDmBrush: document.getElementById('btn-dm-brush'),
+    btnDmClearBrushes: document.getElementById('btn-dm-clear-brushes'),
+    btnCopySync: document.getElementById('btn-copy-sync'),
+    tarokkaDrawer: document.getElementById('tarokka-drawer'),
+    btnCloseTarokka: document.getElementById('btn-close-tarokka'),
+    tarokkaList: document.getElementById('tarokka-list'),
+    pinModal: document.getElementById('pin-modal'),
+    pinModalTitle: document.getElementById('pin-modal-title'),
+    pinForm: document.getElementById('pin-form'),
+    pinId: document.getElementById('pin-id'),
+    pinX: document.getElementById('pin-x'),
+    pinY: document.getElementById('pin-y'),
+    pinTitle: document.getElementById('pin-title'),
+    pinCategory: document.getElementById('pin-category'),
+    pinNotes: document.getElementById('pin-notes'),
+    btnPinDelete: document.getElementById('btn-pin-delete'),
+    btnPinCancel: document.getElementById('btn-pin-cancel')
+  };
+
+  // Fade gesture hint quietly once the user starts interacting
+  function fadeHintOnce() {
+    if (gestureFaded) return;
+    gestureFaded = true;
+    setTimeout(() => dom.gestureHint.classList.add('is-faded'), 1600);
+  }
+  window.addEventListener('pointerdown', fadeHintOnce, { once: true });
+  window.addEventListener('wheel', fadeHintOnce, { once: true });
+
+  // ==================== INITIALIZE 3D DIORAMA ====================
+  const labelPool = new Map();
+
+  const diorama = new window.BaroviaDiorama3D.DioramaEngine(dom.canvasHost, {
+    onSelectStoryEvent(evtId) {
+      openChronicle('story', evtId);
+    },
+    onSelectLocation(locId) {
+      openChronicle('location', locId);
+    },
+    onSelectPin(pinId) {
+      const pin = (state.pins || []).find((p) => p.id === pinId);
+      if (pin) openPinModal(pin);
+    },
+    onLightningFlash() {
+      if (window.GothicSoundscape) window.GothicSoundscape.triggerThunder();
+    },
+    onMapClickForPin(pt) {
+      const view = computeViewState();
+      if (!view.isDmMode && !diorama.isPointRevealed(pt.x, pt.y, view.revealZones, 1.18)) {
+        showBanner('Cannot drop a pin inside unexplored Mists of Barovia.', true);
+        return;
+      }
+      openPinModal({ x: pt.x, y: pt.y });
+      setActiveTool('pan');
+    },
+    onMapClickForReveal(pt) {
+      if (state.mode !== 'dm') return;
+      state.customReveals.push({ x: pt.x, y: pt.y, rx: 112, ry: 98, rot: 0 });
+      saveState();
+      renderAll();
+    },
+    onRulerUpdate(info) {
+      if (!info) {
+        if (activeTool === 'ruler') showBanner('Ruler: Click 2+ points on the valley to measure Reloaded miles, hexes & travel time.');
+        return;
+      }
+      const mi = info.miles.toFixed(1);
+      const hexes = Math.round(info.miles * 4);
+      const n = info.hoursNormal.toFixed(1);
+      const f = info.hoursFast.toFixed(1);
+      const s = info.hoursSlow.toFixed(1);
+      const dmExtra = state.mode === 'dm' ? `  ·  DM: ~${info.encounterChecks} road check(s)` : '';
+      showBanner(`${mi} mi (${hexes} hex)  ·  ${n}h normal (${f}h fast / ${s}h stealth)${dmExtra}`);
+    },
+    onHoverStoryEvent(evt, clientX, clientY) {
+      if (!evt) {
+        dom.eventTooltip.classList.add('hidden');
+        return;
+      }
+      const cal = TIMELINE.getBarovianDate(evt.day || 1);
+      dom.evtTipMeta.textContent = `Day ${evt.day || 1} · ${cal.formatted}`;
+      dom.evtTipTitle.textContent = evt.title;
+      dom.evtTipLore.textContent = evt.lore || evt.subtitle || '';
+      dom.eventTooltip.classList.remove('hidden');
+      const left = Math.min(window.innerWidth - 280, clientX + 16);
+      const top = Math.min(window.innerHeight - 160, Math.max(66, clientY - 16));
+      dom.eventTooltip.style.left = `${Math.max(12, left)}px`;
+      dom.eventTooltip.style.top = `${top}px`;
+    },
+    onFrame({ azimuthDeg }) {
+      // 1. Update rotating North compass arrow
+      dom.compassArrow.style.transform = `rotate(${azimuthDeg.toFixed(1)}deg)`;
+
+      // 2. Sync floating 3D-projected story & landmark tags (zero allocations)
+      syncProjectedLabels();
+    }
+  });
+
+  function syncProjectedLabels() {
+    if (!diorama) return;
+    const labels = diorama.getProjectedLabels();
+    const seen = new Set();
+
+    for (const item of labels) {
+      const key = `${item.kind}:${item.id}`;
+      seen.add(key);
+
+      let el = labelPool.get(key);
+      if (!el) {
+        el = document.createElement('div');
+        el.className = item.kind === 'story'
+          ? 'proj-label proj-label-story'
+          : item.kind === 'pin'
+            ? 'proj-label proj-label-pin'
+            : `proj-label proj-label-location ${item.isUnlocked === false ? 'is-dm-hidden' : ''}`;
+        el.textContent = item.title;
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (item.kind === 'story') {
+            const view = computeViewState();
+            const ev = view.storyEvents.find((x) => x.id === item.id);
+            if (ev) diorama.focusOnMapPoint(ev.x, ev.y, 44);
+            openChronicle('story', item.id);
+          } else if (item.kind === 'pin') {
+            const pin = (state.pins || []).find((x) => x.id === item.id);
+            if (pin) {
+              diorama.focusOnMapPoint(pin.x, pin.y, 44);
+              openPinModal(pin);
+            }
+          } else {
+            const loc = DATA.LOCATIONS.find((x) => x.id === item.id);
+            if (loc) diorama.focusOnMapPoint(loc.x, loc.y, 48);
+            openChronicle('location', item.id);
+          }
+        });
+        dom.labelsOverlay.appendChild(el);
+        labelPool.set(key, el);
+      }
+
+      // Hide labels that go off-screen
+      if (item.x < -60 || item.x > window.innerWidth + 60 || item.y < -30 || item.y > window.innerHeight + 30) {
+        el.style.display = 'none';
+      } else {
+        el.style.display = 'block';
+        el.style.left = `${item.x.toFixed(1)}px`;
+        el.style.top = `${item.y.toFixed(1)}px`;
+      }
+    }
+
+    for (const [key, el] of labelPool.entries()) {
+      if (!seen.has(key)) {
+        el.remove();
+        labelPool.delete(key);
+      }
+    }
+  }
+
+  // ==================== RENDER ALL UI & 3D SCENE ====================
+  function renderAll() {
+    const view = computeViewState();
+
+    dom.body.classList.toggle('mode-dm', view.isDmMode);
+    dom.body.classList.toggle('mode-player', !view.isDmMode);
+    dom.btnModePlayer.classList.toggle('active', !view.isDmMode);
+    dom.btnModeDm.classList.toggle('active', view.isDmMode);
+    dom.btnDmDrawerToggle.classList.toggle('hidden', !view.isDmMode);
+    if (!view.isDmMode) {
+      dom.dmDrawer.classList.add('hidden');
+    }
+
+    const cal = TIMELINE.getBarovianDate(view.currentDay);
+    dom.hudDay.textContent = `Day ${view.currentDay}`;
+    dom.hudBarovianDate.textContent = cal.formatted;
+    dom.hudMoon.textContent = cal.moonIcon;
+
+    dom.dmFogSlider.value = String(Math.round(state.dmFogOpacity * 100));
+    dom.dmFogVal.textContent = `${Math.round(state.dmFogOpacity * 100)}%`;
+
+    dom.weatherBtns.forEach((b) => b.classList.toggle('active', b.dataset.weather === (state.weatherMood || 'moonlit')));
+
+    // Update 3D diorama scene & soundscape mood
+    diorama.renderState(view);
+    if (window.GothicSoundscape) window.GothicSoundscape.setMood(view.weatherMood);
+
+    // Update bottom floating timeline
+    renderTimeline(view);
+
+    // Update DM drawer milestones & Tarokka tracker
+    if (view.isDmMode) renderDmMilestones(view);
+    if (!dom.tarokkaDrawer.classList.contains('hidden')) renderTarokkaDrawer(view);
+
+    // Refresh open chronicle card if still visible
+    if (activeChronicle) {
+      openChronicle(activeChronicle.kind, activeChronicle.id, true);
+    }
+  }
+
+  function renderTimeline(view) {
+    dom.timelineSlider.min = '1';
+    dom.timelineSlider.max = String(view.maxDay);
+    dom.timelineSlider.value = String(view.currentDay);
+
+    dom.timelineStoryNow.textContent = view.latestMilestone
+      ? `${view.latestMilestone.arcCode}: ${view.latestMilestone.title}`
+      : 'Entering the Mists of Barovia';
+
+    // Elapsed days in Barovia
+    dom.statBarovia.textContent = view.currentDay === 1 ? '1 Day in Barovia' : `${view.currentDay} Days in Barovia`;
+
+    // Total distance & travel hours along inked journey up to selected day
+    let trailPx = 0;
+    const pts = view.trailUpToSelectedDay || view.trailPoints;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1];
+      const b = pts[i];
+      trailPx += Math.hypot(b[0] - a[0], b[1] - a[1]);
+    }
+    const miles = trailPx * DATA.MILES_PER_PX;
+    const hrs = miles / 3;
+    dom.statTravel.textContent = `${miles.toFixed(1)} mi traveled (~${hrs.toFixed(1)} hrs)`;
+
+    // Full clickable timeline milestone chips (unlocked arcs in Player mode; all 21 Reloaded arcs in DM mode)
+    dom.timelineChips.innerHTML = '';
+    const chipsList = view.isDmMode
+      ? TIMELINE.MILESTONES
+      : TIMELINE.MILESTONES.filter((m) => state.unlockedMilestones.includes(m.id));
+
+    for (const m of chipsList) {
+      const isUnlocked = state.unlockedMilestones.includes(m.id);
+      const mDay = getMilestoneDay(m);
+      const isCurrent = view.latestMilestone && view.latestMilestone.id === m.id;
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = `timeline-chip ${isUnlocked && mDay <= view.currentDay ? 'is-reached' : ''} ${isCurrent ? 'is-current' : ''} ${!isUnlocked ? 'is-locked-dm' : ''}`;
+      chip.title = isUnlocked
+        ? `Jump to Day ${mDay} (${TIMELINE.getBarovianDate(mDay).formatted}) — ${m.arcCode}: ${m.title}`
+        : `DM: Click to unlock up to ${m.arcCode}: ${m.title} (Day ${mDay})`;
+      chip.innerHTML = `<span class="chip-day">D${mDay}</span><span>${m.title}</span>`;
+      chip.addEventListener('click', () => {
+        stopPlayback();
+        if (!isUnlocked && view.isDmMode) {
+          const idx = TIMELINE.MILESTONES.findIndex((x) => x.id === m.id);
+          state.unlockedMilestones = TIMELINE.MILESTONES.slice(0, idx + 1).map((x) => x.id);
+        }
+        state.scrubDay = mDay;
+        saveState();
+        renderAll();
+        if (m.partyPos) diorama.focusOnMapPoint(m.partyPos.x, m.partyPos.y, 44);
+      });
+      dom.timelineChips.appendChild(chip);
+    }
+  }
+
+  function openChronicle(kind, id, silent = false) {
+    const view = computeViewState();
+    if (kind === 'story') {
+      const evt = view.storyEvents.find((e) => e.id === id);
+      if (!evt) {
+        if (!silent) closeChronicle();
+        return;
+      }
+      activeChronicle = { kind, id };
+      const cal = TIMELINE.getBarovianDate(evt.day || 1);
+      dom.chronicleKicker.textContent = `✦ Story Chronicle · Day ${evt.day} (${cal.formatted})`;
+      dom.chronicleTitle.textContent = evt.title;
+      dom.chronicleSub.textContent = evt.subtitle || '';
+      dom.chronicleDesc.textContent = evt.lore || '';
+      dom.chronicleNotes.value = state.notesByEvent[evt.id] || '';
+      dom.chronicleCard.classList.remove('hidden');
+    } else {
+      const loc = DATA.LOCATIONS.find((l) => l.id === id);
+      if (!loc || (!view.isDmMode && !view.unlockedLocationIds.has(loc.id))) {
+        if (!silent) closeChronicle();
+        return;
+      }
+      activeChronicle = { kind, id };
+      dom.chronicleKicker.textContent = `🧭 ${loc.region} · ${loc.elevation}`;
+      dom.chronicleTitle.textContent = loc.name;
+      dom.chronicleSub.textContent = loc.subtitle || '';
+      dom.chronicleDesc.textContent = loc.description || '';
+      dom.chronicleNotes.value = state.notesByLocation[loc.id] || '';
+      dom.chronicleCard.classList.remove('hidden');
+    }
+  }
+
+  function closeChronicle() {
+    activeChronicle = null;
+    dom.chronicleCard.classList.add('hidden');
+  }
+
+  // ==================== TOOLS, PINS & TAROKKA TRACKER ====================
+  function setActiveTool(tool) {
+    activeTool = tool;
+    diorama.setTool(tool);
+    dom.btnToolPin.classList.toggle('active', tool === 'pin');
+    dom.btnToolRuler.classList.toggle('active', tool === 'ruler');
+    dom.btnDmBrush.classList.toggle('active', tool === 'dm-reveal');
+
+    if (tool === 'pin') {
+      showBanner('Pin Tool: Click any revealed terrain to drop a custom field pin.');
+    } else if (tool === 'ruler') {
+      showBanner('Ruler Tool: Click 2+ points on the valley to measure miles & travel time.');
+    } else if (tool === 'dm-reveal') {
+      showBanner('DM Fog Brush: Click anywhere on the valley to clear a custom mist pocket.');
+    } else {
+      dom.toolBanner.classList.add('hidden');
+    }
+  }
+
+  function showBanner(text, autoHide = false) {
+    dom.toolBannerText.textContent = text;
+    dom.toolBanner.classList.remove('hidden');
+    if (autoHide) {
+      setTimeout(() => {
+        if (activeTool === 'pan') dom.toolBanner.classList.add('hidden');
+      }, 2800);
+    }
+  }
+
+  function openPinModal(pinData) {
+    const isEdit = Boolean(pinData.id);
+    dom.pinModalTitle.textContent = isEdit ? '📍 Edit Field Pin' : '📍 Drop Cartographer Pin';
+    dom.pinId.value = pinData.id || '';
+    dom.pinX.value = String(pinData.x);
+    dom.pinY.value = String(pinData.y);
+    dom.pinTitle.value = pinData.title || '';
+    dom.pinCategory.value = pinData.category || 'clue';
+    dom.pinNotes.value = pinData.notes || '';
+    dom.btnPinDelete.classList.toggle('hidden', !isEdit);
+    dom.pinModal.classList.remove('hidden');
+    setTimeout(() => dom.pinTitle.focus(), 20);
+  }
+
+  function closePinModal() {
+    dom.pinModal.classList.add('hidden');
+  }
+
+  function renderTarokkaDrawer(view) {
+    dom.tarokkaList.innerHTML = '';
+    const availableLocs = DATA.LOCATIONS.filter((l) => view.isDmMode || view.unlockedLocationIds.has(l.id));
+
+    for (const slot of TAROKKA_SLOTS) {
+      const entry = (state.tarokka && state.tarokka[slot.id]) || { notes: '', locationId: '', identified: false, found: false };
+      const isFlipped = flippedTarokka.has(slot.id);
+
+      const scene = document.createElement('div');
+      scene.className = 'tarokka-flip-scene';
+
+      const card = document.createElement('div');
+      card.className = `tarokka-flip-card ${isFlipped ? 'is-flipped' : ''}`;
+
+      // FRONT FACE: Ornate illustrated antique gothic Tarokka card
+      const front = document.createElement('div');
+      front.className = `tarokka-face tarokka-front ${entry.found ? 'is-found' : ''} ${entry.identified ? 'is-identified' : ''}`;
+      const statusText = entry.found ? '✦ Fortune Found' : entry.identified ? '◈ Identified' : 'Click to turn card';
+      front.innerHTML = `
+        <span class="tarokka-front-num">Tarokka Reading</span>
+        ${TAROKKA_EMBLEMS[slot.id] || ''}
+        <div class="tarokka-front-name">${slot.cardName}</div>
+        <span class="tarokka-front-hint">${statusText}</span>
+      `;
+      front.addEventListener('click', () => {
+        flippedTarokka.add(slot.id);
+        card.classList.add('is-flipped');
+        if (window.GothicSoundscape) window.GothicSoundscape.playParchmentFlip();
+      });
+
+      // BACK FACE: Reading, Identified/Found checkboxes, Notes & Suspected Location
+      const back = document.createElement('div');
+      back.className = `tarokka-face tarokka-back ${entry.found ? 'is-found' : ''} ${entry.identified ? 'is-identified' : ''}`;
+
+      const top = document.createElement('div');
+      top.className = 'tarokka-slot-top';
+      const roleSpan = document.createElement('span');
+      roleSpan.className = 'tarokka-slot-role';
+      roleSpan.textContent = slot.cardName;
+
+      const flipBackBtn = document.createElement('button');
+      flipBackBtn.type = 'button';
+      flipBackBtn.className = 'tarokka-flip-back-btn';
+      flipBackBtn.textContent = '↺ Flip';
+      flipBackBtn.addEventListener('click', () => {
+        flippedTarokka.delete(slot.id);
+        card.classList.remove('is-flipped');
+        if (window.GothicSoundscape) window.GothicSoundscape.playParchmentFlip();
+      });
+      top.append(roleSpan, flipBackBtn);
+
+      const checksWrap = document.createElement('div');
+      checksWrap.className = 'tarokka-checks';
+
+      const idLbl = document.createElement('label');
+      idLbl.className = 'tarokka-found-lbl';
+      const idChk = document.createElement('input');
+      idChk.type = 'checkbox';
+      idChk.checked = Boolean(entry.identified);
+      idChk.addEventListener('change', () => {
+        state.tarokka[slot.id] = { ...(state.tarokka[slot.id] || entry), identified: idChk.checked };
+        saveState();
+        renderTarokkaDrawer(computeViewState());
+      });
+      idLbl.append(idChk, document.createTextNode(' Identified'));
+
+      const foundLbl = document.createElement('label');
+      foundLbl.className = 'tarokka-found-lbl';
+      const chk = document.createElement('input');
+      chk.type = 'checkbox';
+      chk.checked = Boolean(entry.found);
+      chk.addEventListener('change', () => {
+        state.tarokka[slot.id] = { ...(state.tarokka[slot.id] || entry), found: chk.checked };
+        saveState();
+        renderTarokkaDrawer(computeViewState());
+      });
+      foundLbl.append(chk, document.createTextNode(' Found'));
+      checksWrap.append(idLbl, foundLbl);
+
+      const readingP = document.createElement('p');
+      readingP.className = 'tarokka-reading-quote';
+      readingP.textContent = `“${slot.reading}”`;
+
+      const notesArea = document.createElement('textarea');
+      notesArea.className = 'tarokka-input tarokka-notes';
+      notesArea.rows = 2;
+      notesArea.placeholder = 'Theories, clues, or what we discovered...';
+      notesArea.value = entry.notes || '';
+      notesArea.addEventListener('input', () => {
+        state.tarokka[slot.id] = { ...(state.tarokka[slot.id] || entry), notes: notesArea.value };
+        saveState();
+      });
+
+      const locRow = document.createElement('div');
+      locRow.className = 'tarokka-loc-row';
+      const sel = document.createElement('select');
+      sel.className = 'tarokka-input';
+      sel.innerHTML = `<option value="">Suspected location...</option>` +
+        availableLocs.map((l) => `<option value="${l.id}" ${entry.locationId === l.id ? 'selected' : ''}>${l.name}</option>`).join('');
+      sel.addEventListener('change', () => {
+        state.tarokka[slot.id] = { ...(state.tarokka[slot.id] || entry), locationId: sel.value };
+        saveState();
+      });
+
+      const locBtn = document.createElement('button');
+      locBtn.type = 'button';
+      locBtn.className = 'dm-jump-btn';
+      locBtn.textContent = 'Locate';
+      locBtn.addEventListener('click', () => {
+        const target = DATA.LOCATIONS.find((l) => l.id === sel.value);
+        if (target) {
+          diorama.focusOnMapPoint(target.x, target.y, 44);
+          openChronicle('location', target.id);
+        }
+      });
+
+      locRow.append(sel, locBtn);
+      back.append(top, checksWrap, readingP, notesArea, locRow);
+      card.append(front, back);
+      scene.appendChild(card);
+      dom.tarokkaList.appendChild(scene);
+    }
+  }
+
+  function renderDmMilestones(view) {
+    dom.dmMilestonesList.innerHTML = '';
+    for (const act of TIMELINE.ACTS) {
+      const lbl = document.createElement('div');
+      lbl.className = 'dm-act-label';
+      lbl.textContent = `${act.code}: ${act.title}`;
+      dom.dmMilestonesList.appendChild(lbl);
+
+      const arcs = TIMELINE.MILESTONES.filter((m) => m.actId === act.id);
+      for (const m of arcs) {
+        const isUnlocked = state.unlockedMilestones.includes(m.id);
+        const mDay = getMilestoneDay(m);
+
+        const row = document.createElement('div');
+        row.className = `dm-arc-row ${isUnlocked ? 'is-unlocked' : ''}`;
+
+        const top = document.createElement('div');
+        top.className = 'dm-arc-top';
+
+        const left = document.createElement('label');
+        left.className = 'dm-arc-left';
+        const chk = document.createElement('input');
+        chk.type = 'checkbox';
+        chk.checked = isUnlocked;
+        chk.addEventListener('change', () => {
+          if (chk.checked) {
+            if (!state.unlockedMilestones.includes(m.id)) state.unlockedMilestones.push(m.id);
+            state.scrubDay = Math.max(state.scrubDay, mDay);
+          } else {
+            state.unlockedMilestones = state.unlockedMilestones.filter((id) => id !== m.id);
+            if (state.unlockedMilestones.length === 0) state.unlockedMilestones = ['arc-a'];
+          }
+          saveState();
+          renderAll();
+        });
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'dm-arc-name';
+        nameSpan.textContent = `${m.arcCode}: ${m.title}`;
+        left.append(chk, nameSpan);
+        top.appendChild(left);
+
+        const actions = document.createElement('div');
+        actions.className = 'dm-arc-actions';
+
+        const dayLabel = document.createElement('span');
+        dayLabel.textContent = 'Day ';
+        const dayInput = document.createElement('input');
+        dayInput.type = 'number';
+        dayInput.min = '1';
+        dayInput.max = '365';
+        dayInput.value = String(mDay);
+        dayInput.className = 'dm-day-input';
+        dayInput.addEventListener('change', () => {
+          const v = Math.max(1, Math.min(365, parseInt(dayInput.value, 10) || m.defaultDay));
+          state.milestoneDays[m.id] = v;
+          if (isUnlocked && state.scrubDay < v) state.scrubDay = v;
+          saveState();
+          renderAll();
+        });
+        dayLabel.appendChild(dayInput);
+
+        const jumpBtn = document.createElement('button');
+        jumpBtn.type = 'button';
+        jumpBtn.className = 'dm-jump-btn';
+        jumpBtn.textContent = 'Set Party Here';
+        jumpBtn.addEventListener('click', () => {
+          const idx = TIMELINE.MILESTONES.findIndex((x) => x.id === m.id);
+          state.unlockedMilestones = TIMELINE.MILESTONES.slice(0, idx + 1).map((x) => x.id);
+          state.unlockedSubStops = [];
+          state.scrubDay = getMilestoneDay(m);
+          saveState();
+          renderAll();
+          if (m.partyPos) diorama.focusOnMapPoint(m.partyPos.x, m.partyPos.y, 46);
+        });
+
+        actions.append(dayLabel, jumpBtn);
+        row.append(top, actions);
+
+        // Render Mid-Arc Sub-Stops checklist if this arc has sub-places of interest!
+        if (m.subStops && m.subStops.length > 0) {
+          const subBox = document.createElement('div');
+          subBox.className = 'dm-substops-box';
+          const subSet = new Set(state.unlockedSubStops || []);
+
+          m.subStops.forEach((sub, sIdx) => {
+            const subUnlocked = isUnlocked || subSet.has(sub.id);
+            const subRow = document.createElement('div');
+            subRow.className = 'dm-substop-row';
+
+            const sLbl = document.createElement('label');
+            sLbl.className = 'dm-substop-left';
+            const sChk = document.createElement('input');
+            sChk.type = 'checkbox';
+            sChk.checked = subUnlocked;
+            sChk.addEventListener('change', () => {
+              if (!Array.isArray(state.unlockedSubStops)) state.unlockedSubStops = [];
+              if (sChk.checked) {
+                if (!state.unlockedSubStops.includes(sub.id)) state.unlockedSubStops.push(sub.id);
+                // If every sub-stop in this arc is now checked, promote to full arc unlock
+                const allDone = m.subStops.every((x) => state.unlockedSubStops.includes(x.id));
+                if (allDone && !state.unlockedMilestones.includes(m.id)) {
+                  state.unlockedMilestones.push(m.id);
+                }
+                state.scrubDay = Math.max(state.scrubDay, mDay);
+              } else {
+                // Demote full arc to partial sub-stops if it was fully unlocked
+                if (state.unlockedMilestones.includes(m.id)) {
+                  state.unlockedMilestones = state.unlockedMilestones.filter((id) => id !== m.id);
+                  for (const x of m.subStops) {
+                    if (x.id !== sub.id && !state.unlockedSubStops.includes(x.id)) {
+                      state.unlockedSubStops.push(x.id);
+                    }
+                  }
+                }
+                state.unlockedSubStops = state.unlockedSubStops.filter((id) => id !== sub.id);
+              }
+              saveState();
+              renderAll();
+            });
+            const sName = document.createElement('span');
+            sName.textContent = sub.title;
+            sLbl.append(sChk, sName);
+
+            const hereBtn = document.createElement('button');
+            hereBtn.type = 'button';
+            hereBtn.className = 'dm-sub-here-btn';
+            hereBtn.textContent = 'Here';
+            hereBtn.title = `Stop mid-arc right at: ${sub.title}`;
+            hereBtn.addEventListener('click', () => {
+              const arcIdx = TIMELINE.MILESTONES.findIndex((x) => x.id === m.id);
+              // Unlock all prior arcs completely, plus ONLY sub-stops 0..sIdx of this arc!
+              state.unlockedMilestones = TIMELINE.MILESTONES.slice(0, arcIdx).map((x) => x.id);
+              state.unlockedSubStops = m.subStops.slice(0, sIdx + 1).map((x) => x.id);
+              if (sIdx === m.subStops.length - 1) {
+                state.unlockedMilestones.push(m.id);
+              }
+              state.scrubDay = mDay;
+              saveState();
+              renderAll();
+              if (sub.partyPos) diorama.focusOnMapPoint(sub.partyPos.x, sub.partyPos.y, 44);
+            });
+
+            subRow.append(sLbl, hereBtn);
+            subBox.appendChild(subRow);
+          });
+          row.appendChild(subBox);
+        }
+
+        dom.dmMilestonesList.appendChild(row);
+      }
+    }
+  }
+
+  // ==================== PLAYBACK & CONTROLS ====================
+  function togglePlayback() {
+    if (playTimer) {
+      stopPlayback();
+      return;
+    }
+    const maxDay = getMaxCampaignDay();
+    if (maxDay <= 1) return;
+    if (state.scrubDay >= maxDay) {
+      state.scrubDay = 1;
+      renderAll();
+    }
+    dom.btnPlay.textContent = '⏸';
+    playTimer = setInterval(() => {
+      const limit = getMaxCampaignDay();
+      if (state.scrubDay >= limit) {
+        stopPlayback();
+        return;
+      }
+      state.scrubDay += 1;
+      saveState();
+      renderAll();
+      const view = computeViewState();
+      if (view.partyPos) {
+        diorama.focusOnMapPoint(view.partyPos.x, view.partyPos.y, 48);
+      }
+    }, 1400);
+  }
+
+  function stopPlayback() {
+    if (playTimer) {
+      clearInterval(playTimer);
+      playTimer = null;
+    }
+    dom.btnPlay.textContent = '▶';
+  }
+
+  // Events
+  dom.btnCompass.addEventListener('click', () => {
+    diorama.resetView();
+    if (window.GothicSoundscape) window.GothicSoundscape.playBrassClick();
+  });
+
+  dom.btnAudio.addEventListener('click', () => {
+    if (!window.GothicSoundscape) return;
+    const next = !window.GothicSoundscape.isEnabled();
+    window.GothicSoundscape.setEnabled(next);
+    window.GothicSoundscape.setMood(state.weatherMood || 'moonlit');
+    dom.btnAudio.textContent = next ? '🔊' : '🔇';
+    dom.btnAudio.classList.toggle('is-on', next);
+    if (next) window.GothicSoundscape.playBrassClick();
+  });
+
+  dom.btnModePlayer.addEventListener('click', () => {
+    state.mode = 'player';
+    if (activeTool === 'dm-reveal') setActiveTool('pan');
+    dom.dmDrawer.classList.add('hidden');
+    saveState();
+    renderAll();
+  });
+
+  // New Toolbar & DM Tools Listeners
+  dom.btnToolPin.addEventListener('click', () => setActiveTool(activeTool === 'pin' ? 'pan' : 'pin'));
+  dom.btnToolRuler.addEventListener('click', () => setActiveTool(activeTool === 'ruler' ? 'pan' : 'ruler'));
+  dom.btnClearTool.addEventListener('click', () => setActiveTool('pan'));
+
+  dom.btnTarokka.addEventListener('click', () => {
+    const isHidden = dom.tarokkaDrawer.classList.contains('hidden');
+    dom.tarokkaDrawer.classList.toggle('hidden', !isHidden);
+    dom.btnTarokka.classList.toggle('active', isHidden);
+    if (isHidden) renderTarokkaDrawer(computeViewState());
+  });
+
+  dom.btnCloseTarokka.addEventListener('click', () => {
+    dom.tarokkaDrawer.classList.add('hidden');
+    dom.btnTarokka.classList.remove('active');
+  });
+
+  dom.weatherBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.weatherMood = btn.dataset.weather;
+      saveState();
+      renderAll();
+    });
+  });
+
+  dom.btnDmBrush.addEventListener('click', () => {
+    setActiveTool(activeTool === 'dm-reveal' ? 'pan' : 'dm-reveal');
+  });
+
+  dom.btnDmClearBrushes.addEventListener('click', () => {
+    state.customReveals = [];
+    saveState();
+    renderAll();
+  });
+
+  dom.btnCopySync.addEventListener('click', () => {
+    const hash = encodeStateToHash(state);
+    const shareUrl = `${window.location.href.split('#')[0]}${hash}`;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(shareUrl).then(() => {
+        showBanner('Player Sync Link copied! Share it with your cartographer to sync progress.', true);
+      }).catch(() => {
+        prompt('Copy this Player Sync Link:', shareUrl);
+      });
+    } else {
+      prompt('Copy this Player Sync Link:', shareUrl);
+    }
+  });
+
+  dom.pinForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const id = dom.pinId.value || ('pin-' + Date.now());
+    const obj = {
+      id,
+      x: Number(dom.pinX.value),
+      y: Number(dom.pinY.value),
+      title: dom.pinTitle.value.trim() || 'Marked Spot',
+      category: dom.pinCategory.value,
+      notes: dom.pinNotes.value.trim()
+    };
+    const idx = (state.pins || []).findIndex((p) => p.id === id);
+    if (idx >= 0) state.pins[idx] = obj;
+    else state.pins.push(obj);
+    saveState();
+    closePinModal();
+    renderAll();
+  });
+
+  dom.btnPinDelete.addEventListener('click', () => {
+    const id = dom.pinId.value;
+    state.pins = (state.pins || []).filter((p) => p.id !== id);
+    saveState();
+    closePinModal();
+    renderAll();
+  });
+
+  dom.btnPinCancel.addEventListener('click', closePinModal);
+  dom.pinModal.addEventListener('click', (e) => {
+    if (e.target === dom.pinModal) closePinModal();
+  });
+
+  dom.btnModeDm.addEventListener('click', () => {
+    if (state.mode === 'dm') {
+      dom.dmDrawer.classList.remove('hidden');
+      return;
+    }
+    dom.dmPassInput.value = '';
+    dom.dmPassError.classList.add('hidden');
+    dom.dmPassModal.classList.remove('hidden');
+    setTimeout(() => dom.dmPassInput.focus(), 30);
+  });
+
+  function closePassModal() {
+    dom.dmPassModal.classList.add('hidden');
+    dom.dmPassInput.value = '';
+    dom.dmPassError.classList.add('hidden');
+  }
+
+  dom.btnPassCancel.addEventListener('click', closePassModal);
+  dom.dmPassModal.addEventListener('click', (e) => {
+    if (e.target === dom.dmPassModal) closePassModal();
+  });
+
+  dom.dmPassForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (dom.dmPassInput.value.trim() === DM_PASSCODE) {
+      closePassModal();
+      state.mode = 'dm';
+      dom.dmDrawer.classList.remove('hidden');
+      saveState();
+      renderAll();
+    } else {
+      dom.dmPassError.classList.remove('hidden');
+      dom.dmPassInput.value = '';
+      dom.dmPassInput.focus();
+    }
+  });
+
+  dom.btnDmDrawerToggle.addEventListener('click', () => {
+    dom.dmDrawer.classList.toggle('hidden');
+  });
+
+  dom.btnCloseDmDrawer.addEventListener('click', () => {
+    dom.dmDrawer.classList.add('hidden');
+  });
+
+  dom.btnCloseChronicle.addEventListener('click', closeChronicle);
+
+  dom.chronicleNotes.addEventListener('input', () => {
+    if (!activeChronicle) return;
+    if (activeChronicle.kind === 'story') {
+      state.notesByEvent[activeChronicle.id] = dom.chronicleNotes.value;
+    } else {
+      state.notesByLocation[activeChronicle.id] = dom.chronicleNotes.value;
+    }
+    saveState();
+  });
+
+  dom.dmFogSlider.addEventListener('input', () => {
+    state.dmFogOpacity = Number(dom.dmFogSlider.value) / 100;
+    dom.dmFogVal.textContent = `${dom.dmFogSlider.value}%`;
+    saveState();
+    diorama.renderState(computeViewState());
+  });
+
+  dom.btnDmReset.addEventListener('click', () => {
+    if (!confirm('Reset campaign back to Day 1 (Arc A)?')) return;
+    const fresh = createDefaultState();
+    fresh.unlockedMilestones = ['arc-a'];
+    fresh.scrubDay = 1;
+    fresh.mode = state.mode;
+    state = fresh;
+    closeChronicle();
+    saveState();
+    renderAll();
+  });
+
+  dom.btnPlay.addEventListener('click', togglePlayback);
+
+  dom.timelineSlider.addEventListener('input', () => {
+    stopPlayback();
+    state.scrubDay = parseInt(dom.timelineSlider.value, 10) || 1;
+    saveState();
+    renderAll();
+  });
+
+  // Save / Load JSON
+  dom.btnExport.addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `barovia-diorama-day-${state.scrubDay}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+
+  dom.btnImport.addEventListener('click', () => dom.fileImportInput.click());
+  dom.fileImportInput.addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result));
+        if (!Array.isArray(parsed.unlockedMilestones)) throw new Error('Invalid save file');
+        state = { ...createDefaultState(), ...parsed };
+        saveState();
+        renderAll();
+      } catch (err) {
+        alert('Could not load save file: ' + err.message);
+      }
+    };
+    reader.readAsText(file);
+    dom.fileImportInput.value = '';
+  });
+
+  // Simple intuitive keyboard shortcuts
+  window.addEventListener('keydown', (e) => {
+    if (e.target.matches('input, textarea')) return;
+    if (e.key === 'Escape') {
+      closePassModal();
+      closePinModal();
+      closeChronicle();
+      setActiveTool('pan');
+      dom.dmDrawer.classList.add('hidden');
+      dom.tarokkaDrawer.classList.add('hidden');
+      dom.btnTarokka.classList.remove('active');
+    } else if (e.key.toLowerCase() === 'p') {
+      setActiveTool(activeTool === 'pin' ? 'pan' : 'pin');
+    } else if (e.key.toLowerCase() === 'r') {
+      setActiveTool(activeTool === 'ruler' ? 'pan' : 'ruler');
+    } else if (e.key.toLowerCase() === 't') {
+      dom.btnTarokka.click();
+    } else if (e.key.toLowerCase() === 'f' && state.mode === 'dm') {
+      setActiveTool(activeTool === 'dm-reveal' ? 'pan' : 'dm-reveal');
+    } else if (e.key.toLowerCase() === 'n' || e.key === '0') {
+      diorama.resetView();
+    } else if (e.key === '+' || e.key === '=') {
+      diorama.zoomBy(1.22);
+    } else if (e.key === '-') {
+      diorama.zoomBy(1 / 1.22);
+    } else if (e.key.toLowerCase() === 'q') {
+      diorama.rotateBy(-20);
+    } else if (e.key.toLowerCase() === 'e') {
+      diorama.rotateBy(20);
+    }
+  });
+
+  // Initial render + focus smoothly on the eastern valley / Vallaki route
+  renderAll();
+})();

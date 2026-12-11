@@ -1,0 +1,2270 @@
+// ============================================================================
+// Barovia 3D Gothic Topographical Diorama Engine (Three.js UMD)
+// High-detail antique parchment cartography + realistic miniature gothic
+// architecture + dense instanced Svalich spruce forests + Indiana Jones
+// inked expedition trail + opaque valley mist sea + lifelike animations.
+// ============================================================================
+
+window.BaroviaDiorama3D = (() => {
+  const WORLD_W = 240;
+  const WORLD_D = 158;
+
+  // Map 2D data coordinates (0..1600, 0..1050) -> 3D world (X: -120..120, Z: -79..79)
+  function mapToWorld(mx, my) {
+    return {
+      x: (mx / 1600 - 0.5) * WORLD_W,
+      z: (my / 1050 - 0.5) * WORLD_D
+    };
+  }
+
+  // Fast deterministic 2D value noise + Ridged Multifractal fBm for sharp, eroded alpine ridges!
+  function hash2(ix, iy) {
+    let n = Math.imul(ix, 374761393) + Math.imul(iy, 668265263);
+    n = (n ^ (n >>> 13)) * 1274126177;
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+  }
+
+  function valueNoise(x, y) {
+    const ix = Math.floor(x);
+    const iy = Math.floor(y);
+    const fx = x - ix;
+    const fy = y - iy;
+    const ux = fx * fx * (3 - 2 * fx);
+    const uy = fy * fy * (3 - 2 * fy);
+    const a = hash2(ix, iy);
+    const b = hash2(ix + 1, iy);
+    const c = hash2(ix, iy + 1);
+    const d = hash2(ix + 1, iy + 1);
+    return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+  }
+
+  // Ridged Multifractal Noise (1 - |2n - 1|)^2 creates authentic jagged mountain spines & dendritic valleys
+  function ridgedNoise(x, y) {
+    let sum = 0;
+    let amp = 0.56;
+    let freq = 1.0;
+    let weight = 1.0;
+    for (let i = 0; i < 4; i++) {
+      let n = valueNoise(x * freq, y * freq);
+      n = 1.0 - Math.abs(n * 2.0 - 1.0);
+      n = n * n * weight;
+      weight = Math.min(1.0, Math.max(0.15, n * 1.65));
+      sum += n * amp;
+      freq *= 2.15;
+      amp *= 0.48;
+    }
+    return sum;
+  }
+
+  // Distance from point (px, py) to segment (ax, ay)-(bx, by) for carving true river canyons
+  function distToSegment(px, py, ax, ay, bx, by) {
+    const vx = bx - ax;
+    const vy = by - ay;
+    const wx = px - ax;
+    const wy = py - ay;
+    const t = Math.max(0, Math.min(1, (wx * vx + wy * vy) / (vx * vx + vy * vy + 1e-6)));
+    return Math.hypot(px - (ax + t * vx), py - (ay + t * vy));
+  }
+
+  // Canonical Barovian Relief Elevation (informed directly by the 3D topographical relief map!)
+  function sampleElevation(mx, my) {
+    let h = 0.85;
+
+    const ridgeMask = (cx, cy, amp, rx, ry, rotDeg = 0) => {
+      const rad = (rotDeg * Math.PI) / 180;
+      const dx = mx - cx;
+      const dy = my - cy;
+      const lx = (dx * Math.cos(rad) + dy * Math.sin(rad)) / rx;
+      const ly = (-dx * Math.sin(rad) + dy * Math.cos(rad)) / ry;
+      const d2 = lx * lx + ly * ly;
+      if (d2 > 4.5) return 0;
+      return amp * Math.exp(-d2);
+    };
+
+    // High-frequency sharp alpine ridge modulation
+    const rMain = ridgedNoise(mx * 0.0085 + 3.1, my * 0.0085 + 7.4);
+    const rFine = ridgedNoise(mx * 0.021 + 11.7, my * 0.021 + 2.3);
+    const alpineFactor = 0.42 + rMain * 0.88 + rFine * 0.24;
+
+    // 1. Mount Baratok & Northern Balinok Wall (north of Lake Zarovich & Lake Baratok)
+    h += ridgeMask(680, 105, 16.5, 240, 105, -4) * alpineFactor;
+    h += ridgeMask(1040, 155, 14.5, 220, 115, 14) * alpineFactor;   // NE crags east of Lake Zarovich
+    h += ridgeMask(1380, 110, 13.5, 210, 100, -10) * alpineFactor;
+
+    // 2. Lake Baratok Horseshoe Mountain Ring (NW)
+    h += ridgeMask(245, 255, 11.5, 145, 95, -18) * alpineFactor;    // North Baratok ridge (Werewolf Den)
+    h += ridgeMask(165, 360, 8.8, 95, 85, 12) * alpineFactor;       // Cliffs above Krezk / Abbey
+
+    // 3. Pillarstone of Ravenloft (sheer isolated crag spire overlooking Barovia & Tser Gorge)
+    h += ridgeMask(1058, 452, 10.4, 56, 48, 0) * (0.72 + rFine * 0.45);
+    h += ridgeMask(935, 395, 7.6, 85, 65, 20) * alpineFactor;       // Ridge between Ravenloft & Lake Zarovich
+
+    // 4. Colossal Central-South Mount Ghakis Alpine Massif (core mountain spine of Barovia!)
+    h += ridgeMask(860, 745, 18.5, 235, 175, -18) * alpineFactor;   // Central-south Ghakis massif
+    h += ridgeMask(960, 910, 19.5, 250, 130, 8) * alpineFactor;     // High Amber Temple peaks
+    h += ridgeMask(740, 625, 12.2, 145, 115, -24) * alpineFactor;   // Northern Ghakis spurs south of Vallaki
+    h += ridgeMask(1265, 915, 12.5, 225, 115, -8) * alpineFactor;   // SE Balinok wall
+
+    // 5. Western Highlands (Yester Hill, Bloodfang Hills & Argynvostholt ridge)
+    h += ridgeMask(325, 755, 8.6, 135, 95, 16) * alpineFactor;      // Yester Hill & Whispering ridge
+    h += ridgeMask(475, 595, 6.2, 105, 80, -12) * alpineFactor;     // Argynvostholt highland bluff
+    h += ridgeMask(485, 925, 11.0, 240, 105, 5) * alpineFactor;     // Bloodfang Hills
+    h += ridgeMask(882, 462, 3.8, 68, 56, 0) * (0.75 + rFine * 0.35); // Old Bonegrinder promontory
+
+    // 6. Carve Flat Eastern Barovia Valley Basin (around Village of Barovia & Eastern Gates)
+    const eastBasin = ridgeMask(1365, 558, 1.0, 185, 105, 0);
+    h *= (1 - eastBasin * 0.72);
+
+    // 7. Carve True River Canyons (Luna River, River Ivlis / Tser Gorge, Raven River)
+    const carveRiver = (pts, width, depthFactor) => {
+      let minD = 9999;
+      for (let i = 1; i < pts.length; i++) {
+        const d = distToSegment(mx, my, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]);
+        if (d < minD) minD = d;
+      }
+      if (minD < width) {
+        const t = Math.cos((minD / width) * (Math.PI / 2));
+        h *= (1 - t * t * depthFactor);
+      }
+    };
+    // Luna River canyon (flowing south from Lake Zarovich past Argynvostholt & Berez)
+    carveRiver([[665, 375], [628, 510], [568, 632], [638, 742], [755, 830]], 64, 0.78);
+    // River Ivlis & Tser Gorge
+    carveRiver([[1075, 510], [1126, 575], [1235, 618], [1390, 685]], 58, 0.72);
+    // Raven River valley
+    carveRiver([[196, 452], [355, 428], [485, 515], [560, 632]], 54, 0.68);
+    // Old Svalich Road pass trough so the main road stays navigable through the hills
+    carveRiver([[1445, 558], [1218, 572], [1055, 525], [882, 462], [718, 404], [455, 472], [196, 452]], 42, 0.52);
+
+    // 8. Carve Flat Glacial Lake Basins (Lake Zarovich, Lake Baratok, Luna Lake, Tser Pool)
+    const lakeCarve = (cx, cy, rx, ry) => {
+      const dx = (mx - cx) / rx;
+      const dy = (my - cy) / ry;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < 1.35) {
+        const t = Math.max(0, 1 - d2 / 1.35);
+        h *= (1 - t * t * 0.92);
+      }
+    };
+    lakeCarve(705, 318, 128, 64); // Lake Zarovich
+    lakeCarve(355, 428, 82, 50);  // Lake Baratok
+    lakeCarve(560, 632, 56, 40);  // Luna Lake
+    lakeCarve(1126, 575, 48, 36); // Tser Pool
+
+    return Math.max(0.15, h);
+  }
+
+  // Paint high-detail antique parchment cartography onto a reusable base canvas
+  function createBaseMapCanvas(data) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1600;
+    canvas.height = 1050;
+    const ctx = canvas.getContext('2d');
+
+    // 1. Moody aged parchment base
+    const grad = ctx.createRadialGradient(800, 510, 120, 800, 525, 1020);
+    grad.addColorStop(0, '#dfd2b5');
+    grad.addColorStop(0.55, '#cbb996');
+    grad.addColorStop(0.86, '#a9936d');
+    grad.addColorStop(1, '#7c6749');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 1600, 1050);
+
+    // Fine antique vellum grain & subtle foxing stains
+    let seed = 9187;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+    ctx.fillStyle = 'rgba(48, 34, 20, 0.045)';
+    for (let i = 0; i < 2600; i++) {
+      ctx.fillRect(rand() * 1600, rand() * 1050, 0.9 + rand() * 1.3, 0.9 + rand() * 1.3);
+    }
+
+    // Subtle fine survey graticule lines
+    ctx.strokeStyle = 'rgba(72, 56, 36, 0.14)';
+    ctx.lineWidth = 0.7;
+    for (let x = 140; x < 1520; x += 120) {
+      ctx.beginPath(); ctx.moveTo(x, 32); ctx.lineTo(x, 1018); ctx.stroke();
+    }
+    for (let y = 130; y < 980; y += 120) {
+      ctx.beginPath(); ctx.moveTo(32, y); ctx.lineTo(1568, y); ctx.stroke();
+    }
+
+    // 2. Elevation contour bands with delicate sepia survey lines
+    for (const band of data.ELEVATION_CONTOURS) {
+      ctx.fillStyle = band.fill;
+      for (const d of band.paths) {
+        ctx.fill(new Path2D(d));
+      }
+      ctx.strokeStyle = band.stroke;
+      ctx.lineWidth = 1.05;
+      for (const d of band.paths) {
+        ctx.stroke(new Path2D(d));
+      }
+    }
+
+    // 3. Detailed hand-inked mountain hachure strokes around all Balinok / Baratok / Ghakis peaks
+    ctx.strokeStyle = 'rgba(54, 40, 26, 0.42)';
+    for (const p of data.MOUNTAIN_PEAKS) {
+      const rays = 14;
+      const len = 18 * (p.scale || 1);
+      for (let i = 0; i < rays; i++) {
+        const a = (i / rays) * Math.PI * 2;
+        const r1 = 4;
+        const r2 = len * (0.75 + (i % 3) * 0.22);
+        ctx.lineWidth = (Math.cos(a) > 0) ? 1.15 : 0.65; // Shaded east slopes
+        ctx.beginPath();
+        ctx.moveTo(p.x + Math.cos(a) * r1, p.y + Math.sin(a) * r1);
+        ctx.lineTo(p.x + Math.cos(a) * r2, p.y + Math.sin(a) * r2);
+        ctx.stroke();
+      }
+    }
+
+    // Frosted alpine snow ridges on highest peaks
+    ctx.fillStyle = 'rgba(232, 228, 220, 0.36)';
+    for (const [cx, cy, rx, ry] of [[665, 110, 74, 26], [945, 932, 92, 32], [1335, 120, 62, 20]]) {
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 4. Deep forest-floor moss & shadow under Svalich Woods
+    for (const f of data.FOREST_POLYGONS) {
+      const p = new Path2D(f.d);
+      ctx.fillStyle = 'rgba(38, 52, 34, 0.38)';
+      ctx.fill(p);
+      ctx.strokeStyle = 'rgba(32, 44, 28, 0.42)';
+      ctx.lineWidth = 1.1;
+      ctx.stroke(p);
+    }
+
+    // Berez marsh reed stippling
+    ctx.strokeStyle = 'rgba(42, 62, 46, 0.45)';
+    ctx.lineWidth = 0.9;
+    for (let i = 0; i < 42; i++) {
+      const mx = 565 + rand() * 155;
+      const my = 685 + rand() * 95;
+      ctx.beginPath();
+      ctx.moveTo(mx - 6, my); ctx.lineTo(mx + 6, my);
+      ctx.moveTo(mx - 2, my); ctx.lineTo(mx - 3, my - 5);
+      ctx.moveTo(mx + 2, my); ctx.lineTo(mx + 3, my - 5);
+      ctx.stroke();
+    }
+
+    // 5. Rivers & Lakes with delicate cartographic shoreline contour ripples
+    for (const r of data.RIVERS) {
+      const p = new Path2D(r.d);
+      ctx.strokeStyle = 'rgba(44, 70, 86, 0.48)';
+      ctx.lineWidth = 5.4;
+      ctx.lineCap = 'round';
+      ctx.stroke(p);
+      ctx.strokeStyle = '#2d4e61';
+      ctx.lineWidth = 2.2;
+      ctx.stroke(p);
+    }
+    for (const lake of data.LAKES) {
+      const p = new Path2D(lake.d);
+      ctx.fillStyle = '#38596c';
+      ctx.fill(p);
+      ctx.strokeStyle = '#213846';
+      ctx.lineWidth = 1.8;
+      ctx.stroke(p);
+      // Inner shoreline water ripples
+      ctx.save();
+      ctx.clip(p);
+      ctx.strokeStyle = 'rgba(195, 218, 228, 0.22)';
+      ctx.lineWidth = 1.0;
+      for (let w = 0; w < 18; w++) {
+        const lx = lake.labelPos.x - 105 + rand() * 210;
+        const ly = lake.labelPos.y - 52 + rand() * 104;
+        ctx.beginPath();
+        ctx.moveTo(lx - 10, ly);
+        ctx.quadraticCurveTo(lx, ly - 2.5, lx + 10, ly);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 6. Old Svalich Road & Mountain Trails (crisp antique cartographic road lines)
+    for (const road of data.ROADS) {
+      const p = new Path2D(road.d);
+      if (road.primary) {
+        ctx.strokeStyle = '#3e2d1b';
+        ctx.lineWidth = 5.2;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.stroke(p);
+        ctx.strokeStyle = '#d8c7a4';
+        ctx.lineWidth = 2.4;
+        ctx.stroke(p);
+      } else {
+        ctx.save();
+        ctx.setLineDash([6, 4.5]);
+        ctx.strokeStyle = '#4e3924';
+        ctx.lineWidth = 1.9;
+        ctx.stroke(p);
+        ctx.restore();
+      }
+    }
+
+    // 7. Fine antique serif cartographic watermarks (regions, lakes, rivers)
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(46, 33, 20, 0.56)';
+    for (const lbl of data.REGION_LABELS) {
+      ctx.save();
+      ctx.translate(lbl.x, lbl.y);
+      if (lbl.rot) ctx.rotate((lbl.rot * Math.PI) / 180);
+      ctx.font = `700 ${lbl.size + 1}px Cinzel, Georgia, serif`;
+      ctx.fillText(lbl.text, 0, 0);
+      ctx.restore();
+    }
+    ctx.fillStyle = 'rgba(218, 232, 238, 0.65)';
+    ctx.font = 'italic 600 13px "Crimson Text", Georgia, serif';
+    for (const lake of data.LAKES) {
+      ctx.fillText(lake.name, lake.labelPos.x, lake.labelPos.y + 4);
+    }
+
+    // 8. Ornate Top-Right Cartouche baked onto the parchment corner
+    ctx.save();
+    ctx.translate(1415, 96);
+    ctx.fillStyle = 'rgba(226, 213, 185, 0.88)';
+    ctx.strokeStyle = '#2d2014';
+    ctx.lineWidth = 2.2;
+    ctx.fillRect(-118, -42, 236, 84);
+    ctx.strokeRect(-118, -42, 236, 84);
+    ctx.lineWidth = 0.9;
+    ctx.strokeRect(-112, -36, 224, 72);
+    ctx.fillStyle = '#4a3520';
+    ctx.font = 'italic 13px "Crimson Text", Georgia, serif';
+    ctx.fillText('Topographical Survey of', 0, -14);
+    ctx.fillStyle = '#21160d';
+    ctx.font = '700 23px Cinzel, Georgia, serif';
+    ctx.fillText('BAROVIA', 0, 14);
+    ctx.fillStyle = '#4a3520';
+    ctx.font = '10px "JetBrains Mono", monospace';
+    ctx.fillText('0     2     4 Miles', 0, 30);
+    ctx.restore();
+
+    // 9. Classic black-and-white cartographic neatline border
+    const pad = 18;
+    const inner = 27;
+    ctx.strokeStyle = '#1f160e';
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(pad, pad, 1600 - pad * 2, 1050 - pad * 2);
+    ctx.lineWidth = 1.3;
+    ctx.strokeRect(inner, inner, 1600 - inner * 2, 1050 - inner * 2);
+    ctx.fillStyle = '#1f160e';
+    const seg = 40;
+    for (let x = inner; x < 1600 - inner; x += seg * 2) {
+      const w = Math.min(seg, 1600 - inner - x);
+      ctx.fillRect(x, pad + 1, w, inner - pad - 2);
+      ctx.fillRect(x, 1050 - inner + 1, w, inner - pad - 2);
+    }
+    for (let y = inner; y < 1050 - inner; y += seg * 2) {
+      const h = Math.min(seg, 1050 - inner - y);
+      ctx.fillRect(pad + 1, y, inner - pad - 2, h);
+      ctx.fillRect(1600 - inner + 1, y, inner - pad - 2, h);
+    }
+
+    return canvas;
+  }
+
+  // Procedural parchment fiber bump texture (256x256, tiny RAM footprint)
+  function createPaperBumpTexture() {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#808080';
+    ctx.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 1400; i++) {
+      const x = Math.random() * 256;
+      const y = Math.random() * 256;
+      const len = 3 + Math.random() * 10;
+      const ang = Math.random() * Math.PI * 2;
+      const lum = 108 + Math.floor(Math.random() * 44);
+      ctx.strokeStyle = `rgba(${lum},${lum},${lum},0.42)`;
+      ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+      ctx.stroke();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(10, 7);
+    return tex;
+  }
+
+  // Multi-variant organic valley mist textures (spooky moonlit slate & pale mist)
+  function createMistCloudTextures() {
+    const variants = [];
+    for (let v = 0; v < 3; v++) {
+      const c = document.createElement('canvas');
+      c.width = 160;
+      c.height = 128;
+      const ctx = c.getContext('2d');
+      const puffs = [
+        [80, 68, 44, 34, 0.8],
+        [52, 64, 34, 26, 0.7],
+        [108, 66, 36, 28, 0.7],
+        [68, 48 + v * 4, 32, 24, 0.62],
+        [96, 52 - v * 3, 30, 22, 0.6],
+        [78, 82, 38, 20, 0.52]
+      ];
+      for (const [px, py, rx, ry, alpha] of puffs) {
+        const g = ctx.createRadialGradient(px, py - 4, 4, px, py, rx);
+        g.addColorStop(0, `rgba(206, 210, 214, ${alpha})`);
+        g.addColorStop(0.5, `rgba(156, 164, 174, ${alpha * 0.65})`);
+        g.addColorStop(0.84, `rgba(104, 114, 128, ${alpha * 0.22})`);
+        g.addColorStop(1, 'rgba(80, 88, 102, 0)');
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.scale(1, ry / rx);
+        ctx.translate(-px, -py);
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(px, py, rx, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      variants.push(new THREE.CanvasTexture(c));
+    }
+    return variants;
+  }
+
+  // Soft moonlight dust / bokeh particle texture
+  function createBokehTexture() {
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 64;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(32, 32, 4, 32, 32, 30);
+    g.addColorStop(0, 'rgba(220, 228, 238, 0.65)');
+    g.addColorStop(0.6, 'rgba(180, 194, 214, 0.25)');
+    g.addColorStop(1, 'rgba(150, 165, 190, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 64, 64);
+    return new THREE.CanvasTexture(c);
+  }
+
+  // Dispose only non-shared geometries & materials (preserve cached GothicAssets PBR materials!)
+  function disposeGroupChildren(group, preserveMaterials = false) {
+    while (group.children.length > 0) {
+      const child = group.children[0];
+      group.remove(child);
+      child.traverse((obj) => {
+        if (obj.geometry) obj.geometry.dispose();
+        if (!preserveMaterials && obj.material) {
+          if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
+          else obj.material.dispose();
+        }
+      });
+    }
+  }
+
+  // ==========================================================================
+  // Realistic Gothic Architectural Miniatures (seated organically on terrain!)
+  // ==========================================================================
+  function buildLandmarkDiorama(loc) {
+    const group = new THREE.Group();
+    const stoneLight = new THREE.MeshStandardMaterial({ color: 0x7e7870, roughness: 0.9 });
+    const stoneDark = new THREE.MeshStandardMaterial({ color: 0x4b4744, roughness: 0.92 });
+    const obsidian = new THREE.MeshStandardMaterial({ color: 0x252328, roughness: 0.85 });
+    const timber = new THREE.MeshStandardMaterial({ color: 0x35261b, roughness: 0.92 });
+    const slateRoof = new THREE.MeshStandardMaterial({ color: 0x2d3038, roughness: 0.84 });
+    const roofTile = new THREE.MeshStandardMaterial({ color: 0x522624, roughness: 0.86 });
+    const plaster = new THREE.MeshStandardMaterial({ color: 0xb7aa96, roughness: 0.92 });
+    const warmWindow = new THREE.MeshBasicMaterial({ color: 0xe6a855 });
+    const crimsonWindow = new THREE.MeshBasicMaterial({ color: 0x9e231e });
+
+    // Helper: realistic gothic gable house with stone foundation, pitched roof & chimney
+    const addGothicHouse = (x, z, w, h, d, rotY, roofMat = slateRoof, lit = true) => {
+      const hg = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), plaster);
+      body.position.y = h / 2;
+      body.castShadow = true;
+      body.receiveShadow = true;
+      // Timber foundation trim
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(w + 0.08, h * 0.25, d + 0.08), stoneDark);
+      plinth.position.y = h * 0.12;
+      // Steep pitched gothic roof (triangular prism via 4-sided cone stretched or 3-sided cylinder)
+      const roofGeo = new THREE.ConeGeometry(Math.max(w, d) * 0.78, h * 0.95, 4);
+      roofGeo.rotateY(Math.PI / 4);
+      const roof = new THREE.Mesh(roofGeo, roofMat);
+      roof.position.y = h + h * 0.45;
+      roof.castShadow = true;
+      // Brick chimney
+      const chim = new THREE.Mesh(new THREE.BoxGeometry(w * 0.2, h * 0.75, w * 0.2), stoneDark);
+      chim.position.set(w * 0.25, h + h * 0.35, -d * 0.2);
+      hg.add(body, plinth, roof, chim);
+      if (lit) {
+        const win = new THREE.Mesh(new THREE.BoxGeometry(w * 0.22, h * 0.26, 0.05), warmWindow);
+        win.position.set(0, h * 0.56, d / 2 + 0.02);
+        hg.add(win);
+      }
+      hg.position.set(x, -0.12, z);
+      hg.rotation.y = rotY;
+      group.add(hg);
+    };
+
+    switch (loc.type) {
+      case 'castle': {
+        // Towering realistic Gothic Castle Ravenloft
+        const curtain = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.5, 3.0), obsidian);
+        curtain.position.y = 0.65;
+        curtain.castShadow = true;
+        group.add(curtain);
+
+        const keep = new THREE.Mesh(new THREE.BoxGeometry(2.3, 4.2, 1.9), obsidian);
+        keep.position.set(0, 2.1, -0.15);
+        keep.castShadow = true;
+        group.add(keep);
+
+        // Buttresses along keep walls
+        for (const bx of [-1.2, 1.2]) {
+          const but = new THREE.Mesh(new THREE.BoxGeometry(0.28, 3.1, 0.45), stoneDark);
+          but.position.set(bx, 1.5, 0.5);
+          group.add(but);
+        }
+
+        // Tall asymmetric gothic spires & bartizans
+        const spires = [
+          [-1.35, 3.2, -1.1, 0.44, 3.6],
+          [1.35, 3.0, -1.1, 0.4, 3.2],
+          [0.0, 4.8, -0.2, 0.56, 4.6],
+          [-1.55, 2.0, 1.2, 0.36, 2.4],
+          [1.55, 2.0, 1.2, 0.36, 2.4]
+        ];
+        spires.forEach(([sx, sy, sz, rad, h]) => {
+          const tw = new THREE.Mesh(new THREE.CylinderGeometry(rad * 0.88, rad, h, 10), obsidian);
+          tw.position.set(sx, sy - h * 0.32, sz);
+          tw.castShadow = true;
+          const cone = new THREE.Mesh(new THREE.ConeGeometry(rad * 1.18, h * 0.72, 10), slateRoof);
+          cone.position.set(sx, sy + h * 0.46, sz);
+          cone.castShadow = true;
+          group.add(tw, cone);
+        });
+
+        // Subtle gothic lancet crimson windows
+        for (const wx of [-0.45, 0, 0.45]) {
+          const w = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.58, 0.06), crimsonWindow);
+          w.position.set(wx, 2.9, 0.83);
+          group.add(w);
+        }
+        break;
+      }
+
+      case 'town': {
+        // Walled palisade town (Vallaki / Krezk) with gatehouse, church steeple & clustered houses
+        const palisade = new THREE.Mesh(new THREE.CylinderGeometry(2.35, 2.42, 0.95, 16, 1, true), timber);
+        palisade.position.y = 0.38;
+        palisade.castShadow = true;
+        group.add(palisade);
+
+        // Timber watchtowers at cardinal gates
+        for (let i = 0; i < 4; i++) {
+          const a = (i / 4) * Math.PI * 2 + 0.3;
+          const wt = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.35, 0.42), timber);
+          wt.position.set(Math.cos(a) * 2.35, 0.55, Math.sin(a) * 2.35);
+          group.add(wt);
+        }
+
+        // St. Andral's / Town Church Steeple
+        const church = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1.25, 1.4), stoneLight);
+        church.position.set(-0.55, 0.52, -0.4);
+        church.castShadow = true;
+        const steeple = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.75, 4), slateRoof);
+        steeple.position.set(-0.55, 1.95, -0.85);
+        steeple.rotation.y = Math.PI / 4;
+        group.add(church, steeple);
+
+        addGothicHouse(0.85, -0.5, 0.85, 0.85, 0.72, 0.2, roofTile, true);
+        addGothicHouse(0.65, 0.75, 0.95, 0.78, 0.68, -0.4, slateRoof, true);
+        addGothicHouse(-0.85, 0.75, 0.78, 0.72, 0.65, 0.6, roofTile, false);
+        break;
+      }
+
+      case 'village': {
+        // Village of Barovia: brooding church + weathered cottages
+        const church = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.2, 1.35), stoneDark);
+        church.position.set(-0.75, 0.5, -0.55);
+        church.castShadow = true;
+        const spire = new THREE.Mesh(new THREE.ConeGeometry(0.38, 1.55, 4), slateRoof);
+        spire.position.set(-0.75, 1.8, -0.95);
+        spire.rotation.y = Math.PI / 4;
+        group.add(church, spire);
+
+        addGothicHouse(0.65, -0.35, 0.9, 0.82, 0.7, 0.15, slateRoof, true);
+        addGothicHouse(0.25, 0.75, 0.85, 0.72, 0.65, -0.35, roofTile, true);
+        addGothicHouse(-0.85, 0.65, 0.72, 0.68, 0.6, 0.45, slateRoof, false);
+        break;
+      }
+
+      case 'windmill': {
+        // Old Bonegrinder: tapered stone tower + conical weathered cap
+        const body = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 1.08, 2.9, 12), stoneLight);
+        body.position.y = 1.35;
+        body.castShadow = true;
+        const cap = new THREE.Mesh(new THREE.ConeGeometry(0.92, 1.05, 12), slateRoof);
+        cap.position.y = 3.25;
+        const door = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.65, 0.1), timber);
+        door.position.set(0, 0.32, 1.02);
+        group.add(body, cap, door);
+        break;
+      }
+
+      case 'tower': {
+        const tw = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.82, 3.6, 12), stoneLight);
+        tw.position.y = 1.7;
+        tw.castShadow = true;
+        const battlement = new THREE.Mesh(new THREE.CylinderGeometry(0.82, 0.74, 0.45, 12), stoneDark);
+        battlement.position.y = 3.55;
+        group.add(tw, battlement);
+        break;
+      }
+
+      case 'abbey':
+      case 'fortress':
+      case 'temple': {
+        const mat = loc.type === 'temple' ? obsidian : stoneLight;
+        const main = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.8, 1.6), mat);
+        main.position.y = 0.82;
+        main.castShadow = true;
+        const wing = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.6, 1.1), mat);
+        wing.position.set(-0.9, 1.2, -0.2);
+        wing.castShadow = true;
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(1.55, 1.25, 4), slateRoof);
+        roof.position.y = 2.3;
+        roof.rotation.y = Math.PI / 4;
+        group.add(main, wing, roof);
+        break;
+      }
+
+      case 'camp': {
+        // Vistani Camp: realistic pitched canvas pavilions + covered wagon
+        const wagon = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 1.15, 8, 1, false, 0, Math.PI), plaster);
+        wagon.rotation.z = Math.PI / 2;
+        wagon.position.set(-0.75, 0.45, 0.35);
+        const wagonBase = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.35, 0.78), timber);
+        wagonBase.position.set(-0.75, 0.25, 0.35);
+        const tent = new THREE.Mesh(new THREE.ConeGeometry(1.05, 1.45, 8), roofTile);
+        tent.position.set(0.65, 0.68, -0.25);
+        tent.castShadow = true;
+        group.add(wagon, wagonBase, tent);
+        break;
+      }
+
+      case 'gate': {
+        // Old Svalich Gates: tall weathered stone pillars + wrought-iron arch
+        const p1 = new THREE.Mesh(new THREE.BoxGeometry(0.55, 2.8, 0.55), stoneDark);
+        p1.position.set(-1.05, 1.3, 0);
+        p1.castShadow = true;
+        const p2 = p1.clone();
+        p2.position.x = 1.05;
+        const arch = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.24, 0.22), obsidian);
+        arch.position.set(0, 2.55, 0);
+        group.add(p1, p2, arch);
+        break;
+      }
+
+      case 'monolith': {
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2;
+          const st = new THREE.Mesh(new THREE.BoxGeometry(0.32, 1.5 + (i % 2) * 0.55, 0.24), stoneDark);
+          st.position.set(Math.cos(a) * 1.15, 0.75, Math.sin(a) * 1.15);
+          st.rotation.y = -a;
+          st.rotation.z = (i % 2 === 0 ? 0.08 : -0.06);
+          st.castShadow = true;
+          group.add(st);
+        }
+        break;
+      }
+
+      default: {
+        addGothicHouse(0, 0, 1.1, 0.9, 0.85, 0.25, slateRoof, true);
+        break;
+      }
+    }
+
+    return group;
+  }
+
+  // ==========================================================================
+  // Lifelike Animated Gothic Story Vignettes (organic motion, no toy rings!)
+  // ==========================================================================
+  function buildStoryDiorama(evt) {
+    const group = new THREE.Group();
+    let updateFn = () => {};
+
+    switch (evt.animType) {
+      case 'rider': {
+        // Fallen skeletal courier + wind-fluttering letter + stalking werewolf crouching in shadow
+        const boneMat = new THREE.MeshStandardMaterial({ color: 0xcfc4ac, roughness: 0.85 });
+        const wolfMat = new THREE.MeshStandardMaterial({ color: 0x221e1d, roughness: 0.92 });
+        const eyeMat = new THREE.MeshBasicMaterial({ color: 0xe8a238 });
+
+        const torso = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.16, 0.78), boneMat);
+        torso.position.set(-0.55, 0.12, 0.18);
+        torso.rotation.y = 0.45;
+        const skull = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 10), boneMat);
+        skull.position.set(-0.74, 0.2, -0.25);
+        const letter = new THREE.Mesh(
+          new THREE.PlaneGeometry(0.36, 0.26),
+          new THREE.MeshStandardMaterial({ color: 0xefe3c6, side: THREE.DoubleSide, roughness: 0.9 })
+        );
+        letter.rotation.x = -Math.PI / 2 + 0.18;
+        letter.position.set(-0.22, 0.14, 0.36);
+        group.add(torso, skull, letter);
+
+        // Articulated crouching werewolf silhouette (body + neck/head + glowing eyes)
+        const wolf = new THREE.Group();
+        const wBody = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 1.15, 8), wolfMat);
+        wBody.rotation.x = Math.PI / 2;
+        wBody.position.set(0, 0.68, 0);
+        const wHeadGroup = new THREE.Group();
+        wHeadGroup.position.set(0, 0.92, 0.52);
+        const snout = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.56, 6), wolfMat);
+        snout.rotation.x = Math.PI / 2;
+        snout.position.z = 0.22;
+        const e1 = new THREE.Mesh(new THREE.SphereGeometry(0.045, 6, 6), eyeMat);
+        e1.position.set(-0.09, 0.08, 0.14);
+        const e2 = e1.clone();
+        e2.position.x = 0.09;
+        wHeadGroup.add(snout, e1, e2);
+        wolf.add(wBody, wHeadGroup);
+        wolf.position.set(0.85, 0, -0.25);
+        wolf.rotation.y = -1.2;
+        group.add(wolf);
+
+        updateFn = (t) => {
+          // Slow predatory breathing crouch & head scan (lifelike, not bouncy!)
+          const breath = Math.sin(t * 2.1);
+          wolf.position.y = breath * 0.05;
+          wBody.scale.set(1 + breath * 0.04, 1, 1 + breath * 0.03);
+          wHeadGroup.rotation.y = Math.sin(t * 0.85) * 0.32;
+          wHeadGroup.rotation.x = 0.08 + Math.sin(t * 1.4) * 0.08;
+          letter.rotation.x = -Math.PI / 2 + 0.18 + Math.sin(t * 3.8) * 0.14;
+        };
+        break;
+      }
+
+      case 'stirges': {
+        // Weathered timber crossroads gallows + gently swinging rope + erratic banking Stirge swarm
+        const woodMat = new THREE.MeshStandardMaterial({ color: 0x3b2a1c, roughness: 0.92 });
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.2, 3.0, 0.2), woodMat);
+        post.position.set(-0.7, 1.45, 0);
+        post.castShadow = true;
+        const beam = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.18, 0.18), woodMat);
+        beam.position.set(-0.05, 2.88, 0);
+        const brace = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.12, 0.12), woodMat);
+        brace.position.set(-0.38, 2.52, 0);
+        brace.rotation.z = Math.PI / 4;
+
+        const ropePivot = new THREE.Group();
+        ropePivot.position.set(0.55, 2.82, 0);
+        const rope = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.025, 0.025, 1.05, 5),
+          new THREE.MeshStandardMaterial({ color: 0x9c8868, roughness: 0.95 })
+        );
+        rope.position.y = -0.52;
+        ropePivot.add(rope);
+        group.add(post, beam, brace, ropePivot);
+
+        const stirges = [];
+        const wingMat = new THREE.MeshStandardMaterial({ color: 0x2f1c18, roughness: 0.85, side: THREE.DoubleSide });
+        const beakMat = new THREE.MeshStandardMaterial({ color: 0x8f201b, roughness: 0.6 });
+        for (let i = 0; i < 6; i++) {
+          const s = new THREE.Group();
+          const body = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.42, 6), wingMat);
+          body.rotation.x = Math.PI / 2;
+          const beak = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.34, 5), beakMat);
+          beak.rotation.x = Math.PI / 2;
+          beak.position.z = 0.32;
+          const lw = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.2), wingMat);
+          lw.position.x = -0.26;
+          lw.rotation.x = Math.PI / 2;
+          const rw = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.2), wingMat);
+          rw.position.x = 0.26;
+          rw.rotation.x = Math.PI / 2;
+          s.add(body, beak, lw, rw);
+          group.add(s);
+          stirges.push({
+            mesh: s, lw, rw,
+            rx: 1.15 + (i % 3) * 0.4,
+            rz: 0.95 + ((i + 1) % 3) * 0.35,
+            speed: 1.35 + (i % 3) * 0.35,
+            baseY: 1.85 + (i % 3) * 0.45,
+            phase: i * 1.17
+          });
+        }
+
+        updateFn = (t) => {
+          ropePivot.rotation.z = Math.sin(t * 1.35) * 0.14;
+          stirges.forEach((st) => {
+            const a = t * st.speed + st.phase;
+            const nx = Math.cos(a) * st.rx + Math.sin(a * 2.1) * 0.25;
+            const nz = Math.sin(a) * st.rz;
+            const ny = st.baseY + Math.sin(t * 3.4 + st.phase) * 0.38;
+            // Bank smoothly into flight tangent
+            const dx = -Math.sin(a) * st.rx;
+            const dz = Math.cos(a) * st.rz;
+            st.mesh.position.set(nx, ny, nz);
+            st.mesh.rotation.y = Math.atan2(dx, dz);
+            st.mesh.rotation.z = Math.sin(a) * 0.32;
+            const flap = Math.sin(t * 26 + st.phase) * 0.72;
+            st.lw.rotation.z = flap;
+            st.rw.rotation.z = -flap;
+          });
+        };
+        break;
+      }
+
+      case 'zombies': {
+        // Gnarled ancient oak tree + Van Richten's open iron-bound crate + slow, heavy shambling undead family
+        const barkMat = new THREE.MeshStandardMaterial({ color: 0x382a1e, roughness: 0.95 });
+        const oakTrunk = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.48, 2.2, 7), barkMat);
+        oakTrunk.position.set(-0.85, 1.0, -0.35);
+        oakTrunk.rotation.z = 0.08;
+        const limb1 = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.18, 1.3, 6), barkMat);
+        limb1.position.set(-0.45, 1.9, -0.25);
+        limb1.rotation.z = -0.75;
+        group.add(oakTrunk, limb1);
+
+        // Iron-bound weapons cache crate with silver blade glint
+        const crate = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.52, 0.62), new THREE.MeshStandardMaterial({ color: 0x4f3822, roughness: 0.9 }));
+        crate.position.set(-0.35, 0.25, 0.35);
+        const blade = new THREE.Mesh(
+          new THREE.BoxGeometry(0.09, 0.78, 0.03),
+          new THREE.MeshStandardMaterial({ color: 0xdce8f2, metalness: 0.88, roughness: 0.18 })
+        );
+        blade.position.set(-0.35, 0.68, 0.35);
+        blade.rotation.z = 0.38;
+        group.add(crate, blade);
+
+        // 3 slow, heavy shambling undead silhouettes
+        const zMat = new THREE.MeshStandardMaterial({ color: 0x4b5449, roughness: 0.92 });
+        const figures = [];
+        [[0.75, 0.25, 1.0], [1.18, -0.38, 0.9], [0.42, -0.58, 0.65]].forEach(([fx, fz, sc], idx) => {
+          const fig = new THREE.Group();
+          const body = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 0.92, 7), zMat);
+          body.position.y = 0.55;
+          const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 8), zMat);
+          head.position.y = 1.14;
+          const armL = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.52, 5), zMat);
+          armL.rotation.x = Math.PI / 2 - 0.18;
+          armL.position.set(-0.18, 0.84, 0.22);
+          const armR = armL.clone();
+          armR.position.x = 0.18;
+          fig.add(body, head, armL, armR);
+          fig.position.set(fx, 0, fz);
+          fig.scale.setScalar(sc);
+          fig.rotation.y = -0.8 + idx * 0.3;
+          group.add(fig);
+          figures.push({ mesh: fig, head, phase: idx * 2.1 });
+        });
+
+        updateFn = (t) => {
+          // Slow, heavy asymmetric shambling limp
+          figures.forEach((f) => {
+            const s = Math.sin(t * 1.05 + f.phase);
+            f.mesh.rotation.z = s * 0.11;
+            f.mesh.rotation.x = 0.08 + Math.sin(t * 0.7 + f.phase) * 0.07;
+            f.head.rotation.z = -s * 0.16;
+          });
+        };
+        break;
+      }
+
+      case 'siege': {
+        // Realistic flickering village firelight + layered translucent flames + drifting smoke & embers
+        const fireLight = new THREE.PointLight(0xff7b29, 1.6, 18);
+        fireLight.position.set(0, 1.6, 0);
+        group.add(fireLight);
+
+        const flames = [];
+        for (let i = 0; i < 4; i++) {
+          const f = new THREE.Mesh(
+            new THREE.ConeGeometry(0.32 - i * 0.04, 1.25 + (i % 2) * 0.45, 7),
+            new THREE.MeshBasicMaterial({
+              color: i === 0 ? 0xffc45e : (i === 1 ? 0xe86724 : 0xa82816),
+              transparent: true,
+              opacity: 0.86
+            })
+          );
+          f.position.set((i - 1.5) * 0.32, 0.65, (i % 2 - 0.5) * 0.25);
+          group.add(f);
+          flames.push({ mesh: f, phase: i * 1.9 });
+        }
+
+        const embers = [];
+        for (let i = 0; i < 8; i++) {
+          const e = new THREE.Mesh(
+            new THREE.SphereGeometry(0.07, 5, 5),
+            new THREE.MeshBasicMaterial({ color: 0xffc86b })
+          );
+          group.add(e);
+          embers.push({
+            mesh: e,
+            ox: (Math.random() - 0.5) * 1.1,
+            oz: (Math.random() - 0.5) * 1.1,
+            speed: 0.65 + Math.random() * 0.65,
+            offset: i * 0.42
+          });
+        }
+
+        updateFn = (t) => {
+          fireLight.intensity = 1.45 + Math.sin(t * 11) * 0.35 + Math.cos(t * 19) * 0.2;
+          flames.forEach((f) => {
+            f.mesh.scale.y = 0.78 + Math.sin(t * 10.5 + f.phase) * 0.26 + Math.cos(t * 17 + f.phase) * 0.1;
+            f.mesh.rotation.z = Math.sin(t * 6.5 + f.phase) * 0.16;
+          });
+          embers.forEach((e) => {
+            const p = ((t * e.speed + e.offset) % 2.6) / 2.6;
+            e.mesh.position.set(
+              e.ox + Math.sin(t * 2.2 + e.offset) * 0.45 * p,
+              0.5 + p * 3.8,
+              e.oz + Math.cos(t * 1.8 + e.offset) * 0.35 * p
+            );
+            e.mesh.scale.setScalar(1 - p * 0.85);
+          });
+        };
+        break;
+      }
+
+      case 'strahd': {
+        // Tall gaunt cloaked Strahd silhouette + organic banking flock of bats
+        const cloakMat = new THREE.MeshStandardMaterial({ color: 0x161012, roughness: 0.8 });
+        const liningMat = new THREE.MeshStandardMaterial({ color: 0x6b1414, roughness: 0.72 });
+        const figure = new THREE.Group();
+        const cloak = new THREE.Mesh(new THREE.ConeGeometry(0.55, 2.35, 9), cloakMat);
+        cloak.position.y = 1.18;
+        const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.2, 0.45, 7, 1, true), liningMat);
+        collar.position.y = 2.25;
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 10), new THREE.MeshStandardMaterial({ color: 0xd8cfc4, roughness: 0.75 }));
+        head.position.y = 2.52;
+        figure.add(cloak, collar, head);
+        group.add(figure);
+
+        const batMat = new THREE.MeshBasicMaterial({ color: 0x140d0e, side: THREE.DoubleSide });
+        const bats = [];
+        for (let i = 0; i < 6; i++) {
+          const b = new THREE.Group();
+          const lw = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.2), batMat);
+          lw.position.x = -0.25;
+          lw.rotation.x = Math.PI / 2;
+          const rw = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.2), batMat);
+          rw.position.x = 0.25;
+          rw.rotation.x = Math.PI / 2;
+          b.add(lw, rw);
+          group.add(b);
+          bats.push({
+            mesh: b, lw, rw,
+            radius: 1.45 + (i % 3) * 0.45,
+            height: 2.6 + (i % 3) * 0.55,
+            speed: 1.05 + (i % 2) * 0.35,
+            phase: (i / 6) * Math.PI * 2
+          });
+        }
+
+        updateFn = (t) => {
+          figure.rotation.y = Math.sin(t * 0.55) * 0.22;
+          bats.forEach((b) => {
+            const a = t * b.speed + b.phase;
+            b.mesh.position.set(
+              Math.cos(a) * b.radius,
+              b.height + Math.sin(t * 2.4 + b.phase) * 0.32,
+              Math.sin(a) * b.radius
+            );
+            b.mesh.rotation.y = -a;
+            b.mesh.rotation.z = 0.28;
+            const flap = Math.sin(t * 14 + b.phase) * 0.62;
+            b.lw.rotation.z = flap;
+            b.rw.rotation.z = -flap;
+          });
+        };
+        break;
+      }
+
+      case 'tarokka': {
+        // Warm Vistani bonfire light + 3 gently levitating antique parchment Tarokka cards
+        const fireLight = new THREE.PointLight(0xff9f45, 1.25, 14);
+        fireLight.position.set(0, 0.9, 0);
+        group.add(fireLight);
+
+        const fire = new THREE.Mesh(
+          new THREE.ConeGeometry(0.36, 0.78, 7),
+          new THREE.MeshBasicMaterial({ color: 0xea8b2e, transparent: true, opacity: 0.9 })
+        );
+        fire.position.y = 0.42;
+        group.add(fire);
+
+        const cards = [];
+        const accents = [0x7d1e1a, 0xa8813c, 0x3a2f52];
+        for (let i = 0; i < 3; i++) {
+          const ch = new THREE.Group();
+          const cm = new THREE.Mesh(
+            new THREE.BoxGeometry(0.62, 0.98, 0.04),
+            new THREE.MeshStandardMaterial({ color: 0xebe0c4, roughness: 0.72 })
+          );
+          const pip = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.38, 0.05), new THREE.MeshBasicMaterial({ color: accents[i] }));
+          ch.add(cm, pip);
+          const ang = (i - 1) * 0.72;
+          ch.position.set(Math.sin(ang) * 1.15, 2.25 + (i === 1 ? 0.38 : 0), Math.cos(ang) * 0.3);
+          group.add(ch);
+          cards.push({ mesh: ch, baseY: ch.position.y, phase: i * 1.9 });
+        }
+
+        updateFn = (t) => {
+          fireLight.intensity = 1.15 + Math.sin(t * 9.5) * 0.25;
+          fire.scale.y = 0.85 + Math.sin(t * 11) * 0.2;
+          cards.forEach((c) => {
+            c.mesh.position.y = c.baseY + Math.sin(t * 1.45 + c.phase) * 0.2;
+            c.mesh.rotation.y = Math.sin(t * 0.8 + c.phase) * 0.42;
+          });
+        };
+        break;
+      }
+
+      case 'windmill': {
+        // Eerie curling violet-green hag chimney smoke & glowing cauldron embers at Old Bonegrinder
+        const hagLight = new THREE.PointLight(0x9b5de5, 1.1, 14);
+        hagLight.position.y = 2.8;
+        group.add(hagLight);
+
+        const puffs = [];
+        for (let i = 0; i < 5; i++) {
+          const pf = new THREE.Mesh(
+            new THREE.SphereGeometry(0.22 + (i % 2) * 0.08, 7, 7),
+            new THREE.MeshBasicMaterial({ color: 0x8b6ba8, transparent: true, opacity: 0.45 })
+          );
+          group.add(pf);
+          puffs.push({ mesh: pf, offset: i * 0.55, speed: 0.48 + (i % 3) * 0.12 });
+        }
+        updateFn = (t) => {
+          hagLight.intensity = 0.95 + Math.sin(t * 2.6) * 0.25;
+          puffs.forEach((pf) => {
+            const p = ((t * pf.speed + pf.offset) % 2.8) / 2.8;
+            pf.mesh.position.set(0.75 + Math.sin(t * 1.4 + pf.offset) * 0.35 * p, 2.95 + p * 2.6, -0.5);
+            pf.mesh.scale.setScalar(0.65 + p * 1.1);
+            pf.mesh.material.opacity = (1 - p) * 0.45;
+          });
+        };
+        break;
+      }
+
+      case 'beacon': {
+        const beaconLight = new THREE.PointLight(0x8cd2f5, 2.2, 32);
+        beaconLight.position.y = 3.2;
+        const beam = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.2, 1.35, 6.0, 12, 1, true),
+          new THREE.MeshBasicMaterial({ color: 0x8cd2f5, transparent: true, opacity: 0.32, side: THREE.DoubleSide })
+        );
+        beam.position.y = 3.4;
+        group.add(beaconLight, beam);
+        updateFn = (t) => {
+          beaconLight.intensity = 2.0 + Math.sin(t * 2.4) * 0.45;
+          beam.rotation.y = t * 0.7;
+        };
+        break;
+      }
+
+      case 'wisps': {
+        const wisps = [];
+        for (let i = 0; i < 4; i++) {
+          const w = new THREE.Mesh(
+            new THREE.SphereGeometry(0.2, 8, 8),
+            new THREE.MeshBasicMaterial({ color: 0x7fd494, transparent: true, opacity: 0.82 })
+          );
+          group.add(w);
+          wisps.push({ mesh: w, angle: (i / 4) * Math.PI * 2, baseY: 1.5 + (i % 2) * 0.45 });
+        }
+        updateFn = (t) => {
+          wisps.forEach((w, idx) => {
+            const a = w.angle + t * 0.45;
+            w.mesh.position.set(Math.cos(a) * 1.05, w.baseY + Math.sin(t * 1.6 + idx * 1.7) * 0.42, Math.sin(a) * 1.05);
+          });
+        };
+        break;
+      }
+
+      default: {
+        // Subtle gothic floating lantern / blood-moon aura
+        const color = evt.animType === 'feast' ? 0x9e231e :
+                      evt.animType === 'amber' || evt.animType === 'dawn' ? 0xdba344 : 0x7ec2cc;
+        const orbLight = new THREE.PointLight(color, 1.2, 14);
+        orbLight.position.y = 2.1;
+        const orb = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.34, 1),
+          new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.88 })
+        );
+        orb.position.y = 2.1;
+        group.add(orbLight, orb);
+        updateFn = (t) => {
+          orb.position.y = 2.1 + Math.sin(t * 1.8) * 0.22;
+          orb.rotation.y = t * 0.9;
+          orbLight.intensity = 1.05 + Math.sin(t * 2.8) * 0.25;
+        };
+        break;
+      }
+    }
+
+    return { group, update: updateFn };
+  }
+
+  // ==========================================================================
+  // Main 3D Diorama Engine
+  // ==========================================================================
+  class DioramaEngine {
+    constructor(containerEl, callbacks) {
+      this.container = containerEl;
+      this.callbacks = callbacks || {};
+      this.data = window.BAROVIA_DATA;
+
+      this.target = new THREE.Vector3(40, 2, 0);
+      this.goalTarget = new THREE.Vector3(40, 2, 0);
+      this.distance = 104;
+      this.goalDistance = 104;
+      this.azimuth = 0.05;
+      this.goalAzimuth = 0.05;
+      this.polar = 0.72;
+
+      this.isPanning = false;
+      this.isSpinning = false;
+      this.pointerStart = { x: 0, y: 0 };
+      this.hasDragged = false;
+      this.activeTool = 'pan';
+
+      this.locationEntries = [];
+      this.storyEntries = [];
+      this.pinEntries = [];
+      this.rulerPoints = [];
+      this.weatherMood = 'moonlit'; // 'moonlit' | 'dusk' | 'storm' | 'bloodmoon'
+      this.lightningTimer = 4;
+      this.lightningFlash = 0;
+      this.mistPuffs = [];
+      this.fogCanvas = null;
+      this.fogCtx = null;
+      this.fogAlphaTex = null;
+      this.fogBlanketMat = null;
+      this.baseMapCanvas = null;
+      this.liveMapCanvas = null;
+      this.liveMapCtx = null;
+      this.liveMapTex = null;
+      this.animatedUpdaters = [];
+      this.raycaster = new THREE.Raycaster();
+      this.pointerNDC = new THREE.Vector2();
+      this.hoveredEventId = null;
+
+      this._initThree();
+      this._buildLighting();
+      this._buildDioramaTerrain();
+      this._buildDenseGothicForests();
+      this._buildMistLayer();
+      this._buildBokehDust();
+      this._bindControls();
+      this._startLoop();
+    }
+
+    _initThree() {
+      const w = this.container.clientWidth || window.innerWidth;
+      const h = this.container.clientHeight || window.innerHeight;
+
+      this.scene = new THREE.Scene();
+      // Spookier moonlit charcoal-indigo nocturnal backdrop
+      this.scene.background = new THREE.Color(0x0c0b0f);
+      this.scene.fog = new THREE.FogExp2(0x0e0d12, 0.0034);
+
+      this.camera = new THREE.PerspectiveCamera(35, w / h, 0.5, 520);
+
+      this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'default' });
+      this.renderer.setSize(w, h);
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+      this.renderer.shadowMap.enabled = true;
+      this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      this.renderer.toneMappingExposure = 1.02;
+
+      this.container.innerHTML = '';
+      this.container.appendChild(this.renderer.domElement);
+
+      this.locationsGroup = new THREE.Group();
+      this.storiesGroup = new THREE.Group();
+      this.pinsGroup = new THREE.Group();
+      this.rulerGroup = new THREE.Group();
+      this.scene.add(this.locationsGroup, this.storiesGroup, this.pinsGroup, this.rulerGroup);
+
+      window.addEventListener('resize', () => {
+        const nw = this.container.clientWidth || window.innerWidth;
+        const nh = this.container.clientHeight || window.innerHeight;
+        this.camera.aspect = nw / nh;
+        this.camera.updateProjectionMatrix();
+        this.renderer.setSize(nw, nh);
+      });
+    }
+
+    _buildLighting() {
+      // Spooky cold Barovian moonlight + moody low-angle directional shadow key
+      this.hemiLight = new THREE.HemisphereLight(0x889eb8, 0x261d17, 0.58);
+      this.scene.add(this.hemiLight);
+
+      this.keyLight = new THREE.DirectionalLight(0xedd6b4, 1.38);
+      // Dramatic raking light angle (like the reference relief map) to cast crisp alpine ridge shadows!
+      this.keyLight.position.set(105, 62, 48);
+      this.keyLight.castShadow = true;
+      this.keyLight.shadow.mapSize.width = 2048;
+      this.keyLight.shadow.mapSize.height = 2048;
+      this.keyLight.shadow.camera.near = 10;
+      this.keyLight.shadow.camera.far = 320;
+      this.keyLight.shadow.camera.left = -145;
+      this.keyLight.shadow.camera.right = 145;
+      this.keyLight.shadow.camera.top = 110;
+      this.keyLight.shadow.camera.bottom = -110;
+      this.keyLight.shadow.bias = -0.0005;
+      this.scene.add(this.keyLight);
+
+      // Eerie cold blue moonlight rim from the north
+      this.rimLight = new THREE.DirectionalLight(0x52749e, 0.68);
+      this.rimLight.position.set(-90, 55, -80);
+      this.scene.add(this.rimLight);
+
+      // Distant thunderstorm lightning flash light (active only in 'storm' mood)
+      this.lightningLight = new THREE.DirectionalLight(0xd8e8ff, 0);
+      this.lightningLight.position.set(45, 110, -30);
+      this.scene.add(this.lightningLight);
+
+      // Warm off-frame flickering tallow study candlelights casting cozy glow onto the mahogany plinth
+      this.studyCandleL = new THREE.PointLight(0xffa952, 0.85, 145);
+      this.studyCandleL.position.set(-128, 18, 86);
+      this.studyCandleR = new THREE.PointLight(0xff9c44, 0.72, 145);
+      this.studyCandleR.position.set(130, 16, 84);
+      this.scene.add(this.studyCandleL, this.studyCandleR);
+    }
+
+    setWeatherMood(mood) {
+      this.weatherMood = mood || 'moonlit';
+      const moods = {
+        moonlit: {
+          bg: 0x0c0b0f, fog: 0x0e0d12, fogDensity: 0.0034,
+          hemiSky: 0x889eb8, hemiGround: 0x261d17, hemiInt: 0.58,
+          keyCol: 0xedd6b4, keyInt: 1.25, rimCol: 0x52749e, rimInt: 0.68,
+          mistCol: 0xaeb5bd, mistEmissive: 0x1b2029
+        },
+        dusk: {
+          bg: 0x1a1310, fog: 0x1e1612, fogDensity: 0.0031,
+          hemiSky: 0xd49c74, hemiGround: 0x332218, hemiInt: 0.66,
+          keyCol: 0xffc082, keyInt: 1.32, rimCol: 0x7c5c6e, rimInt: 0.55,
+          mistCol: 0xc2b4a4, mistEmissive: 0x2b1e16
+        },
+        storm: {
+          bg: 0x07090e, fog: 0x0a0d14, fogDensity: 0.0044,
+          hemiSky: 0x52647d, hemiGround: 0x161920, hemiInt: 0.44,
+          keyCol: 0xa2b8d4, keyInt: 0.92, rimCol: 0x416085, rimInt: 0.78,
+          mistCol: 0x8d97a6, mistEmissive: 0x121824
+        },
+        bloodmoon: {
+          bg: 0x140709, fog: 0x1a090c, fogDensity: 0.0038,
+          hemiSky: 0xb84a4a, hemiGround: 0x241010, hemiInt: 0.54,
+          keyCol: 0xff9284, keyInt: 1.18, rimCol: 0xa82626, rimInt: 0.85,
+          mistCol: 0xb89c9e, mistEmissive: 0x361214
+        }
+      };
+      const m = moods[this.weatherMood] || moods.moonlit;
+      this.scene.background.setHex(m.bg);
+      this.scene.fog.color.setHex(m.fog);
+      this.scene.fog.density = m.fogDensity;
+      this.hemiLight.color.setHex(m.hemiSky);
+      this.hemiLight.groundColor.setHex(m.hemiGround);
+      this.hemiLight.intensity = m.hemiInt;
+      this.keyLight.color.setHex(m.keyCol);
+      this.keyLight.intensity = m.keyInt;
+      this.rimLight.color.setHex(m.rimCol);
+      this.rimLight.intensity = m.rimInt;
+      if (this.fogBlanketMat) {
+        this.fogBlanketMat.color.setHex(m.mistCol);
+        this.fogBlanketMat.emissive.setHex(m.mistEmissive);
+      }
+      if (this.weatherMood !== 'storm') {
+        this.lightningLight.intensity = 0;
+      }
+      // Update 3D falling weather particle appearance per mood
+      if (this.weatherPointsMat) {
+        if (this.weatherMood === 'storm') {
+          this.weatherPointsMat.color.setHex(0xb8cee8);
+          this.weatherPointsMat.opacity = 0.62;
+          this.weatherPointsMat.size = 1.6;
+        } else if (this.weatherMood === 'bloodmoon') {
+          this.weatherPointsMat.color.setHex(0xe85642);
+          this.weatherPointsMat.opacity = 0.72;
+          this.weatherPointsMat.size = 2.1;
+        } else if (this.weatherMood === 'dusk') {
+          this.weatherPointsMat.color.setHex(0xf2c98a);
+          this.weatherPointsMat.opacity = 0.44;
+          this.weatherPointsMat.size = 1.9;
+        } else {
+          this.weatherPointsMat.color.setHex(0xd6e0ec);
+          this.weatherPointsMat.opacity = 0.42;
+          this.weatherPointsMat.size = 1.7;
+        }
+      }
+    }
+
+    _buildDioramaTerrain() {
+      // Higher-resolution 128x84 terrain mesh to sculpt crisp alpine ridges & carved river canyons
+      const segX = 128;
+      const segZ = 84;
+      const geo = new THREE.PlaneGeometry(WORLD_W, WORLD_D, segX, segZ);
+      geo.rotateX(-Math.PI / 2);
+
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const wx = pos.getX(i);
+        const wz = pos.getZ(i);
+        const mx = (wx / WORLD_W + 0.5) * 1600;
+        const my = (wz / WORLD_D + 0.5) * 1050;
+        pos.setY(i, sampleElevation(mx, my));
+      }
+      geo.computeVertexNormals();
+
+      // Base parchment canvas + live composite canvas (so we can draw the flat Indiana Jones dashed red trail!)
+      this.baseMapCanvas = createBaseMapCanvas(this.data);
+      this.liveMapCanvas = document.createElement('canvas');
+      this.liveMapCanvas.width = 1600;
+      this.liveMapCanvas.height = 1050;
+      this.liveMapCtx = this.liveMapCanvas.getContext('2d');
+      this.liveMapCtx.drawImage(this.baseMapCanvas, 0, 0);
+
+      this.liveMapTex = new THREE.CanvasTexture(this.liveMapCanvas);
+      this.liveMapTex.anisotropy = 8;
+
+      const paperBump = createPaperBumpTexture();
+      const terrainMat = new THREE.MeshStandardMaterial({
+        map: this.liveMapTex,
+        bumpMap: paperBump,
+        bumpScale: 0.28,
+        roughness: 0.92,
+        metalness: 0.02
+      });
+
+      this.terrainMesh = new THREE.Mesh(geo, terrainMat);
+      this.terrainMesh.receiveShadow = true;
+      this.terrainMesh.castShadow = true;
+      this.scene.add(this.terrainMesh);
+
+      // Dark carved walnut diorama table frame underneath
+      const plinth = new THREE.Mesh(
+        new THREE.BoxGeometry(WORLD_W + 5, 7.5, WORLD_D + 5),
+        new THREE.MeshStandardMaterial({ color: 0x1c140f, roughness: 0.86, metalness: 0.08 })
+      );
+      plinth.position.y = -3.75;
+      this.scene.add(plinth);
+
+      const brassMat = new THREE.MeshStandardMaterial({ color: 0x8f6f3b, roughness: 0.38, metalness: 0.68 });
+      const trim = new THREE.Mesh(
+        new THREE.BoxGeometry(WORLD_W + 5.5, 0.55, WORLD_D + 5.5),
+        brassMat
+      );
+      trim.position.y = -0.35;
+      this.scene.add(trim);
+
+      // Tarnished brass corner brackets on all 4 corners of the museum diorama plinth
+      const hw = (WORLD_W + 5.2) / 2;
+      const hd = (WORLD_D + 5.2) / 2;
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          const capX = new THREE.Mesh(new THREE.BoxGeometry(9.5, 7.8, 0.65), brassMat);
+          capX.position.set(sx * (hw - 4.4), -3.75, sz * hd);
+          const capZ = new THREE.Mesh(new THREE.BoxGeometry(0.65, 7.8, 9.5), brassMat);
+          capZ.position.set(sx * hw, -3.75, sz * (hd - 4.4));
+          this.scene.add(capX, capZ);
+        }
+      }
+
+      // Engraved brass "VALLEY OF BAROVIA" nameplate mounted on the front bevel of the plinth
+      const plateCanvas = document.createElement('canvas');
+      plateCanvas.width = 512;
+      plateCanvas.height = 96;
+      const pctx = plateCanvas.getContext('2d');
+      const pgrad = pctx.createLinearGradient(0, 0, 512, 96);
+      pgrad.addColorStop(0, '#785a2d');
+      pgrad.addColorStop(0.5, '#b8914c');
+      pgrad.addColorStop(1, '#6e5227');
+      pctx.fillStyle = pgrad;
+      pctx.fillRect(0, 0, 512, 96);
+      pctx.strokeStyle = '#33230f';
+      pctx.lineWidth = 6;
+      pctx.strokeRect(5, 5, 502, 86);
+      pctx.fillStyle = '#1f1509';
+      pctx.textAlign = 'center';
+      pctx.font = '700 34px Cinzel, Georgia, serif';
+      pctx.fillText('VALLEY OF BAROVIA', 256, 60);
+      // Corner rivets
+      for (const [rx, ry] of [[20, 20], [492, 20], [20, 76], [492, 76]]) {
+        pctx.beginPath(); pctx.arc(rx, ry, 5, 0, Math.PI * 2); pctx.fill();
+      }
+      const plateTex = new THREE.CanvasTexture(plateCanvas);
+      const nameplate = new THREE.Mesh(
+        new THREE.BoxGeometry(34, 4.6, 0.7),
+        new THREE.MeshStandardMaterial({ map: plateTex, metalness: 0.65, roughness: 0.36 })
+      );
+      nameplate.position.set(0, -3.6, hd + 0.2);
+      this.scene.add(nameplate);
+
+      // Animated shimmering moonlit water surfaces for Barovia's 4 lakes
+      const ripCanvas = document.createElement('canvas');
+      ripCanvas.width = 128;
+      ripCanvas.height = 128;
+      const rctx = ripCanvas.getContext('2d');
+      rctx.fillStyle = '#808080';
+      rctx.fillRect(0, 0, 128, 128);
+      for (let i = 0; i < 65; i++) {
+        const rx = Math.random() * 128;
+        const ry = Math.random() * 128;
+        rctx.strokeStyle = i % 2 === 0 ? 'rgba(215,215,215,0.45)' : 'rgba(55,55,55,0.45)';
+        rctx.lineWidth = 1.6;
+        rctx.beginPath();
+        rctx.moveTo(rx - 12, ry);
+        rctx.quadraticCurveTo(rx, ry - 3, rx + 12, ry);
+        rctx.stroke();
+      }
+      this.waterBumpTex = new THREE.CanvasTexture(ripCanvas);
+      this.waterBumpTex.wrapS = THREE.RepeatWrapping;
+      this.waterBumpTex.wrapT = THREE.RepeatWrapping;
+      this.waterBumpTex.repeat.set(4, 3);
+
+      const waterMat = new THREE.MeshStandardMaterial({
+        color: 0x1d3646,
+        bumpMap: this.waterBumpTex,
+        bumpScale: 0.14,
+        roughness: 0.14,
+        metalness: 0.64,
+        transparent: true,
+        opacity: 0.85
+      });
+      const lakeSpecs = [
+        { mx: 705, my: 318, rx: 16.5, rz: 8.6 }, // Lake Zarovich
+        { mx: 355, my: 428, rx: 10.8, rz: 6.4 }, // Lake Baratok
+        { mx: 560, my: 632, rx: 7.4, rz: 4.8 },  // Luna Lake
+        { mx: 1126, my: 575, rx: 5.5, rz: 4.2 }  // Tser Pool
+      ];
+      for (const lk of lakeSpecs) {
+        const w = mapToWorld(lk.mx, lk.my);
+        const h = sampleElevation(lk.mx, lk.my);
+        const disc = new THREE.Mesh(new THREE.CircleGeometry(1, 28), waterMat);
+        disc.rotation.x = -Math.PI / 2;
+        disc.scale.set(lk.rx, lk.rz, 1);
+        disc.position.set(w.x, h + 0.18, w.z);
+        disc.receiveShadow = true;
+        this.scene.add(disc);
+      }
+    }
+
+    // Paint the clean flat Indiana Jones dashed crimson expedition line directly onto the parchment map!
+    _paintIndianaJonesTrail(trailPoints) {
+      const ctx = this.liveMapCtx;
+      ctx.clearRect(0, 0, 1600, 1050);
+      ctx.drawImage(this.baseMapCanvas, 0, 0);
+
+      if (trailPoints && trailPoints.length > 1) {
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        // Subtle dark ink shadow under the red expedition line
+        ctx.beginPath();
+        trailPoints.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+        ctx.setLineDash([13, 9]);
+        ctx.strokeStyle = 'rgba(42, 12, 10, 0.45)';
+        ctx.lineWidth = 5.4;
+        ctx.stroke();
+
+        // Crisp Indiana Jones crimson ink dashes
+        ctx.strokeStyle = '#9c1c17';
+        ctx.lineWidth = 3.4;
+        ctx.stroke();
+
+        // Small crimson ink cross/dot at start & destination
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#851612';
+        const first = trailPoints[0];
+        const last = trailPoints[trailPoints.length - 1];
+        ctx.beginPath(); ctx.arc(first[0], first[1], 4.5, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(last[0], last[1], 5.5, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+      this.liveMapTex.needsUpdate = true;
+    }
+
+    // Dense, realistic ~1,550-tree GPU-instanced gothic spruce forest (Svalich Woods!)
+    _buildDenseGothicForests() {
+      const treeSpots = [];
+      let seed = 4217;
+      const rand = () => {
+        seed = (seed * 16807) % 2147483647;
+        return (seed - 1) / 2147483646;
+      };
+
+      const clusters = [
+        { cx: 1325, cy: 360, rx: 145, ry: 165, n: 320 }, // Great Eastern Svalich Woods
+        { cx: 1365, cy: 630, rx: 105, ry: 75, n: 130 },  // SE Woods
+        { cx: 255, cy: 275, rx: 135, ry: 90, n: 240 },   // Baratok Woods
+        { cx: 520, cy: 290, rx: 105, ry: 68, n: 150 },   // North-Central Woods
+        { cx: 830, cy: 555, rx: 115, ry: 78, n: 195 },   // Old Svalich Woods
+        { cx: 185, cy: 545, rx: 82, ry: 78, n: 115 },    // Western Krezk Woods
+        { cx: 255, cy: 805, rx: 125, ry: 72, n: 180 },   // Whispering Woods
+        { cx: 645, cy: 740, rx: 98, ry: 65, n: 110 },    // Berez Marshes
+        { cx: 1195, cy: 745, rx: 105, ry: 75, n: 140 }   // SE Foothills
+      ];
+
+      // Keep clear of main settlement centers so trees don't grow inside buildings
+      const locs = this.data.LOCATIONS;
+      for (const c of clusters) {
+        for (let i = 0; i < c.n; i++) {
+          const a = rand() * Math.PI * 2;
+          const r = Math.sqrt(rand());
+          const mx = c.cx + Math.cos(a) * c.rx * r;
+          const my = c.cy + Math.sin(a) * c.ry * r;
+          const h = sampleElevation(mx, my);
+          if (h < 0.72 || h > 10.5) continue;
+
+          let tooClose = false;
+          for (const l of locs) {
+            if (Math.hypot(mx - l.x, my - l.y) < 34) { tooClose = true; break; }
+          }
+          if (tooClose) continue;
+          treeSpots.push({ mx, my, h, s: 0.78 + rand() * 0.72 });
+        }
+      }
+
+      // 4 GPU-instanced parts: trunk + 3 natural layered gothic spruce tiers (super crisp, tiny RAM!)
+      const trunkGeo = new THREE.CylinderGeometry(0.11, 0.17, 1.0, 5);
+      trunkGeo.translate(0, 0.5, 0);
+      const tier1Geo = new THREE.ConeGeometry(0.86, 1.55, 7);
+      tier1Geo.translate(0, 1.35, 0);
+      const tier2Geo = new THREE.ConeGeometry(0.66, 1.45, 7);
+      tier2Geo.translate(0, 2.2, 0);
+      const tier3Geo = new THREE.ConeGeometry(0.42, 1.25, 7);
+      tier3Geo.translate(0, 3.0, 0);
+
+      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x2b1f16, roughness: 0.95 });
+      // Neutral light base colors so per-instance spruce tints render richly without darkening to black
+      const mat1 = new THREE.MeshStandardMaterial({ color: 0xb8c2b8, roughness: 0.94 });
+      const mat2 = new THREE.MeshStandardMaterial({ color: 0xd0dad0, roughness: 0.92 });
+      const mat3 = new THREE.MeshStandardMaterial({ color: 0xe6f0e6, roughness: 0.9 });
+
+      const n = treeSpots.length;
+      const instTrunk = new THREE.InstancedMesh(trunkGeo, trunkMat, n);
+      const inst1 = new THREE.InstancedMesh(tier1Geo, mat1, n);
+      const inst2 = new THREE.InstancedMesh(tier2Geo, mat2, n);
+      const inst3 = new THREE.InstancedMesh(tier3Geo, mat3, n);
+      inst1.castShadow = true;
+      inst2.castShadow = true;
+
+      const dummy = new THREE.Object3D();
+      const tintColor = new THREE.Color();
+      const palette = [0x1b2b1d, 0x223624, 0x17241a, 0x2a3b26, 0x1f2e24];
+      treeSpots.forEach((t, idx) => {
+        const w = mapToWorld(t.mx, t.my);
+        const rot = (idx * 1.73) % (Math.PI * 2);
+        dummy.position.set(w.x, t.h - 0.15, w.z);
+        dummy.scale.set(t.s, t.s, t.s);
+        dummy.rotation.set((idx % 3 - 1) * 0.03, rot, ((idx + 1) % 3 - 1) * 0.03);
+        dummy.updateMatrix();
+        instTrunk.setMatrixAt(idx, dummy.matrix);
+        inst1.setMatrixAt(idx, dummy.matrix);
+        dummy.rotation.y = rot + 0.5;
+        dummy.updateMatrix();
+        inst2.setMatrixAt(idx, dummy.matrix);
+        dummy.rotation.y = rot + 1.05;
+        dummy.updateMatrix();
+        inst3.setMatrixAt(idx, dummy.matrix);
+
+        tintColor.setHex(palette[idx % palette.length]);
+        inst1.setColorAt(idx, tintColor);
+        inst2.setColorAt(idx, tintColor);
+        inst3.setColorAt(idx, tintColor);
+      });
+      instTrunk.instanceMatrix.needsUpdate = true;
+      inst1.instanceMatrix.needsUpdate = true;
+      inst2.instanceMatrix.needsUpdate = true;
+      inst3.instanceMatrix.needsUpdate = true;
+      if (inst1.instanceColor) inst1.instanceColor.needsUpdate = true;
+      if (inst2.instanceColor) inst2.instanceColor.needsUpdate = true;
+      if (inst3.instanceColor) inst3.instanceColor.needsUpdate = true;
+      this.scene.add(instTrunk, inst1, inst2, inst3);
+    }
+
+    _buildMistLayer() {
+      // 1. Solid Opaque 3D Valley Mist Blanket (sits at elev + 1.75 so tall 3.0-4.2 spruce crowns peek eerily out!)
+      const segX = 88;
+      const segZ = 58;
+      const fogGeo = new THREE.PlaneGeometry(WORLD_W + 2, WORLD_D + 2, segX, segZ);
+      fogGeo.rotateX(-Math.PI / 2);
+      const pos = fogGeo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const wx = pos.getX(i);
+        const wz = pos.getZ(i);
+        const mx = (wx / WORLD_W + 0.5) * 1600;
+        const my = (wz / WORLD_D + 0.5) * 1050;
+        pos.setY(i, sampleElevation(mx, my) + 1.75);
+      }
+      fogGeo.computeVertexNormals();
+
+      this.fogCanvas = document.createElement('canvas');
+      this.fogCanvas.width = 256;
+      this.fogCanvas.height = 168;
+      this.fogCtx = this.fogCanvas.getContext('2d');
+      this.fogAlphaTex = new THREE.CanvasTexture(this.fogCanvas);
+
+      this.fogBlanketMat = new THREE.MeshStandardMaterial({
+        color: 0xaeb5bd,
+        emissive: 0x1b2029,
+        emissiveIntensity: 0.48,
+        roughness: 0.96,
+        metalness: 0.0,
+        transparent: true,
+        opacity: 0.99,
+        alphaMap: this.fogAlphaTex,
+        depthWrite: false
+      });
+
+      this.fogBlanketMesh = new THREE.Mesh(fogGeo, this.fogBlanketMat);
+      this.scene.add(this.fogBlanketMesh);
+
+      // 2. Organic moonlit billowing cloud sprites drifting across the shrouded mist sea
+      const mistTextures = createMistCloudTextures();
+      this.mistGroup = new THREE.Group();
+      this.scene.add(this.mistGroup);
+
+      const cols = 12;
+      const rows = 8;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const mx = 70 + (c / (cols - 1)) * 1460 + ((r % 2) * 34 - 17);
+          const my = 70 + (r / (rows - 1)) * 910;
+          const w = mapToWorld(mx, my);
+          const elev = sampleElevation(mx, my);
+          const texIdx = (r * 3 + c) % mistTextures.length;
+
+          const matLow = new THREE.SpriteMaterial({
+            map: mistTextures[texIdx],
+            transparent: true,
+            opacity: 0.72,
+            depthWrite: false,
+            color: 0xbcc4ce
+          });
+          const spLow = new THREE.Sprite(matLow);
+          const scaleLow = 28.5 + ((r * 7 + c * 13) % 4) * 2.0;
+          spLow.scale.set(scaleLow, scaleLow * 0.48, 1);
+          spLow.position.set(w.x, elev + 2.3 + ((c + r) % 2) * 0.35, w.z);
+          this.mistGroup.add(spLow);
+
+          this.mistPuffs.push({
+            sprite: spLow,
+            mx, my,
+            baseX: w.x,
+            baseY: spLow.position.y,
+            phase: (r * 1.3 + c * 0.9) % 6.28,
+            driftSpeed: 0.25,
+            driftAmp: 1.6,
+            maxOpacity: 0.72,
+            targetOpacity: 0.72
+          });
+
+          if ((r + c) % 2 === 0) {
+            const matHigh = new THREE.SpriteMaterial({
+              map: mistTextures[(texIdx + 1) % mistTextures.length],
+              transparent: true,
+              opacity: 0.38,
+              depthWrite: false,
+              color: 0xa6b4c4
+            });
+            const spHigh = new THREE.Sprite(matHigh);
+            const scaleHigh = scaleLow * 1.1;
+            spHigh.scale.set(scaleHigh, scaleHigh * 0.42, 1);
+            spHigh.position.set(w.x + 2.2, elev + 4.1, w.z - 1.5);
+            this.mistGroup.add(spHigh);
+
+            this.mistPuffs.push({
+              sprite: spHigh,
+              mx, my,
+              baseX: spHigh.position.x,
+              baseY: spHigh.position.y,
+              phase: (r * 2.1 + c * 1.7) % 6.28,
+              driftSpeed: 0.44,
+              driftAmp: 2.6,
+              maxOpacity: 0.38,
+              targetOpacity: 0.38
+            });
+          }
+        }
+      }
+    }
+
+    _updateFogAlphaMap(revealZones, storyEvents) {
+      const ctx = this.fogCtx;
+      const cw = this.fogCanvas.width;
+      const ch = this.fogCanvas.height;
+      const sx = cw / 1600;
+      const sy = ch / 1050;
+
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, cw, ch);
+
+      const punchClearing = (mx, my, rx, ry, rotDeg = 0) => {
+        const cx = mx * sx;
+        const cy = my * sy;
+        const rrx = Math.max(8, rx * sx);
+        const rry = Math.max(8, ry * sy);
+        ctx.save();
+        ctx.translate(cx, cy);
+        if (rotDeg) ctx.rotate((rotDeg * Math.PI) / 180);
+        ctx.scale(1, rry / rrx);
+        const g = ctx.createRadialGradient(0, 0, rrx * 0.55, 0, 0, rrx);
+        g.addColorStop(0, 'rgba(0, 0, 0, 1)');
+        g.addColorStop(0.75, 'rgba(0, 0, 0, 0.92)');
+        g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(0, 0, rrx, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      };
+
+      for (const z of revealZones || []) {
+        punchClearing(z.x, z.y, z.rx * 1.18, z.ry * 1.18, z.rot || 0);
+      }
+      for (const ev of storyEvents || []) {
+        punchClearing(ev.x, ev.y, 115, 105, 0);
+      }
+      this.fogAlphaTex.needsUpdate = true;
+    }
+
+    _buildBokehDust() {
+      // Weather-reactive 3D atmospheric particle system (220 particles: rain / embers / snow / mist motes)
+      const count = 220;
+      const positions = new Float32Array(count * 3);
+      for (let i = 0; i < count; i++) {
+        positions[i * 3] = (Math.random() - 0.5) * (WORLD_W + 10);
+        positions[i * 3 + 1] = 2 + Math.random() * 44;
+        positions[i * 3 + 2] = (Math.random() - 0.5) * (WORLD_D + 10);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      this.weatherPointsMat = new THREE.PointsMaterial({
+        size: 1.7,
+        map: createBokehTexture(),
+        color: 0xd6e0ec,
+        transparent: true,
+        opacity: 0.42,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending
+      });
+      this.weatherPoints = new THREE.Points(geo, this.weatherPointsMat);
+      this.scene.add(this.weatherPoints);
+    }
+
+    _bindControls() {
+      const el = this.renderer.domElement;
+      el.addEventListener('contextmenu', (e) => e.preventDefault());
+
+      el.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const factor = e.deltaY > 0 ? 1.12 : 1 / 1.12;
+        this.goalDistance = Math.max(22, Math.min(198, this.goalDistance * factor));
+      }, { passive: false });
+
+      el.addEventListener('pointerdown', (e) => {
+        this.pointerStart = { x: e.clientX, y: e.clientY };
+        this.hasDragged = false;
+        if (e.button === 2 || (e.button === 0 && e.shiftKey)) {
+          this.isSpinning = true;
+        } else if (e.button === 0) {
+          this.isPanning = true;
+        }
+        el.setPointerCapture(e.pointerId);
+      });
+
+      el.addEventListener('pointermove', (e) => {
+        const dx = e.clientX - this.pointerStart.x;
+        const dy = e.clientY - this.pointerStart.y;
+
+        if (this.isSpinning) {
+          if (Math.hypot(dx, dy) > 3) this.hasDragged = true;
+          this.goalAzimuth -= dx * 0.0065;
+          this.pointerStart = { x: e.clientX, y: e.clientY };
+          return;
+        }
+
+        if (this.isPanning) {
+          if (Math.hypot(dx, dy) > 4) this.hasDragged = true;
+          const panSpeed = this.distance * 0.00145;
+          const sinA = Math.sin(this.azimuth);
+          const cosA = Math.cos(this.azimuth);
+          this.goalTarget.x -= (dx * cosA + dy * sinA) * panSpeed;
+          this.goalTarget.z -= (-dx * sinA + dy * cosA) * panSpeed;
+          this.goalTarget.x = Math.max(-114, Math.min(114, this.goalTarget.x));
+          this.goalTarget.z = Math.max(-74, Math.min(74, this.goalTarget.z));
+          this.pointerStart = { x: e.clientX, y: e.clientY };
+          return;
+        }
+
+        this._handleHover(e.clientX, e.clientY);
+      });
+
+      el.addEventListener('pointerup', (e) => {
+        const wasDragging = this.hasDragged;
+        this.isPanning = false;
+        this.isSpinning = false;
+        try { el.releasePointerCapture(e.pointerId); } catch (_) {}
+
+        if (!wasDragging && e.button === 0) {
+          this._handleClick(e.clientX, e.clientY);
+        }
+      });
+    }
+
+    _raycastInteractive(clientX, clientY) {
+      const rect = this.renderer.domElement.getBoundingClientRect();
+      this.pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      this.pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      this.raycaster.setFromCamera(this.pointerNDC, this.camera);
+
+      // When using a map placement tool (pin, ruler, dm-reveal), raycast terrain directly!
+      if (this.activeTool !== 'pan') {
+        const tHits = this.raycaster.intersectObject(this.terrainMesh, false);
+        if (tHits.length > 0) {
+          const p = tHits[0].point;
+          const mx = Math.round((p.x / WORLD_W + 0.5) * 1600);
+          const my = Math.round((p.z / WORLD_D + 0.5) * 1050);
+          return { kind: 'terrain', mapPt: { x: mx, y: my } };
+        }
+        return null;
+      }
+
+      const pinHits = this.raycaster.intersectObjects(this.pinsGroup.children, true);
+      if (pinHits.length > 0) {
+        let obj = pinHits[0].object;
+        while (obj && !obj.userData.customPin) obj = obj.parent;
+        if (obj && obj.userData.customPin) return { kind: 'pin', item: obj.userData.customPin };
+      }
+
+      const storyHits = this.raycaster.intersectObjects(this.storiesGroup.children, true);
+      if (storyHits.length > 0) {
+        let obj = storyHits[0].object;
+        while (obj && !obj.userData.storyEvent) obj = obj.parent;
+        if (obj && obj.userData.storyEvent) return { kind: 'story', item: obj.userData.storyEvent };
+      }
+
+      const locHits = this.raycaster.intersectObjects(this.locationsGroup.children, true);
+      if (locHits.length > 0) {
+        let obj = locHits[0].object;
+        while (obj && !obj.userData.location) obj = obj.parent;
+        if (obj && obj.userData.location) return { kind: 'location', item: obj.userData.location };
+      }
+
+      return null;
+    }
+
+    _handleHover(clientX, clientY) {
+      const canvas = this.renderer.domElement;
+      if (this.activeTool !== 'pan') {
+        canvas.style.cursor = 'crosshair';
+        if (this.hoveredEventId) {
+          this.hoveredEventId = null;
+          if (this.callbacks.onHoverStoryEvent) this.callbacks.onHoverStoryEvent(null);
+        }
+        return;
+      }
+
+      const hit = this._raycastInteractive(clientX, clientY);
+      if (hit && hit.kind === 'story') {
+        canvas.style.cursor = 'pointer';
+        this.hoveredEventId = hit.item.id;
+        if (this.callbacks.onHoverStoryEvent) {
+          this.callbacks.onHoverStoryEvent(hit.item, clientX, clientY);
+        }
+      } else if (hit && (hit.kind === 'location' || hit.kind === 'pin')) {
+        canvas.style.cursor = 'pointer';
+        if (this.hoveredEventId) {
+          this.hoveredEventId = null;
+          if (this.callbacks.onHoverStoryEvent) this.callbacks.onHoverStoryEvent(null);
+        }
+      } else {
+        canvas.style.cursor = 'grab';
+        if (this.hoveredEventId) {
+          this.hoveredEventId = null;
+          if (this.callbacks.onHoverStoryEvent) this.callbacks.onHoverStoryEvent(null);
+        }
+      }
+    }
+
+    _handleClick(clientX, clientY) {
+      const hit = this._raycastInteractive(clientX, clientY);
+      if (!hit) return;
+
+      if (hit.kind === 'terrain' && hit.mapPt) {
+        if (this.activeTool === 'pin' && this.callbacks.onMapClickForPin) {
+          this.callbacks.onMapClickForPin(hit.mapPt);
+        } else if (this.activeTool === 'dm-reveal' && this.callbacks.onMapClickForReveal) {
+          this.callbacks.onMapClickForReveal(hit.mapPt);
+        } else if (this.activeTool === 'ruler') {
+          this.addRulerPoint(hit.mapPt);
+        }
+        return;
+      }
+
+      if (hit.kind === 'pin') {
+        this.focusOnMapPoint(hit.item.x, hit.item.y, 44);
+        if (this.callbacks.onSelectPin) this.callbacks.onSelectPin(hit.item.id);
+      } else if (hit.kind === 'story') {
+        this.focusOnMapPoint(hit.item.x, hit.item.y, 44);
+        if (this.callbacks.onSelectStoryEvent) this.callbacks.onSelectStoryEvent(hit.item.id);
+      } else if (hit.kind === 'location') {
+        this.focusOnMapPoint(hit.item.x, hit.item.y, 48);
+        if (this.callbacks.onSelectLocation) this.callbacks.onSelectLocation(hit.item.id);
+      }
+    }
+
+    setTool(tool) {
+      this.activeTool = tool || 'pan';
+      this.renderer.domElement.style.cursor = this.activeTool === 'pan' ? 'grab' : 'crosshair';
+      if (this.activeTool !== 'ruler') this.clearRuler();
+    }
+
+    addRulerPoint(mapPt) {
+      this.rulerPoints.push(mapPt);
+      this._renderRuler();
+    }
+
+    clearRuler() {
+      this.rulerPoints = [];
+      disposeGroupChildren(this.rulerGroup);
+      if (this.callbacks.onRulerUpdate) this.callbacks.onRulerUpdate(null);
+    }
+
+    _renderRuler() {
+      disposeGroupChildren(this.rulerGroup);
+      if (this.rulerPoints.length === 0) return;
+
+      let totalPx = 0;
+      const pts3D = [];
+      const brassMat = new THREE.MeshStandardMaterial({ color: 0xe6b85c, metalness: 0.65, roughness: 0.3 });
+
+      this.rulerPoints.forEach((pt, idx) => {
+        const w = mapToWorld(pt.x, pt.y);
+        const h = sampleElevation(pt.x, pt.y) + 0.7;
+        pts3D.push(new THREE.Vector3(w.x, h, w.z));
+        const node = new THREE.Mesh(new THREE.SphereGeometry(0.55, 10, 10), brassMat);
+        node.position.set(w.x, h, w.z);
+        this.rulerGroup.add(node);
+        if (idx > 0) {
+          const prev = this.rulerPoints[idx - 1];
+          totalPx += Math.hypot(pt.x - prev.x, pt.y - prev.y);
+        }
+      });
+
+      if (pts3D.length > 1) {
+        const curve = new THREE.CatmullRomCurve3(pts3D);
+        const tube = new THREE.Mesh(
+          new THREE.TubeGeometry(curve, Math.max(16, pts3D.length * 10), 0.24, 6, false),
+          new THREE.MeshBasicMaterial({ color: 0xf2c96b })
+        );
+        this.rulerGroup.add(tube);
+      }
+
+      const miles = totalPx * this.data.MILES_PER_PX;
+      if (this.callbacks.onRulerUpdate) {
+        this.callbacks.onRulerUpdate({
+          points: this.rulerPoints.length,
+          miles,
+          hoursNormal: miles / 3,
+          hoursFast: miles / 4,
+          hoursSlow: miles / 2,
+          encounterChecks: Math.max(0, Math.floor((miles / 3) * 2)) // ~1 Reloaded check per 30m road travel
+        });
+      }
+    }
+
+    zoomBy(factor) {
+      this.goalDistance = Math.max(22, Math.min(198, this.goalDistance / factor));
+    }
+
+    rotateBy(deltaDeg) {
+      this.goalAzimuth += (deltaDeg * Math.PI) / 180;
+    }
+
+    resetView() {
+      this.goalTarget.set(16, 2, 0);
+      this.goalDistance = 142;
+      this.goalAzimuth = 0;
+    }
+
+    focusOnMapPoint(mx, my, targetDist = 52) {
+      const w = mapToWorld(mx, my);
+      const h = sampleElevation(mx, my);
+      this.goalTarget.set(w.x, h + 1.2, w.z);
+      this.goalDistance = Math.min(this.goalDistance, targetDist);
+    }
+
+    isPointRevealed(mx, my, revealZones, paddingScale = 1.0) {
+      for (const z of revealZones) {
+        const rad = -(z.rot || 0) * Math.PI / 180;
+        const dx = mx - z.x;
+        const dy = my - z.y;
+        const lx = dx * Math.cos(rad) - dy * Math.sin(rad);
+        const ly = dx * Math.sin(rad) + dy * Math.cos(rad);
+        const rx = z.rx * paddingScale;
+        const ry = z.ry * paddingScale;
+        if ((lx * lx) / (rx * rx) + (ly * ly) / (ry * ry) <= 1.05) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    renderState(viewState) {
+      const {
+        isDmMode,
+        dmFogOpacity,
+        weatherMood,
+        revealZones,
+        unlockedLocationIds,
+        trailPoints,
+        storyEvents,
+        pins
+      } = viewState;
+
+      if (weatherMood && weatherMood !== this.weatherMood) {
+        this.setWeatherMood(weatherMood);
+      }
+
+      // 1. Paint the crisp flat Indiana Jones dashed crimson ink line directly on the map!
+      this._paintIndianaJonesTrail(trailPoints);
+
+      // 2. Update Solid Opaque 3D Mist Blanket + Billowing Clouds
+      this._updateFogAlphaMap(revealZones, storyEvents);
+      if (this.fogBlanketMat) {
+        this.fogBlanketMat.opacity = isDmMode ? dmFogOpacity : 0.99;
+      }
+
+      const dmFactor = isDmMode ? dmFogOpacity * 0.72 : 1.0;
+      for (const puff of this.mistPuffs) {
+        let cleared = this.isPointRevealed(puff.mx, puff.my, revealZones, 1.38);
+        if (!cleared && storyEvents) {
+          for (const ev of storyEvents) {
+            if (Math.hypot(puff.mx - ev.x, puff.my - ev.y) < 130) {
+              cleared = true;
+              break;
+            }
+          }
+        }
+        puff.targetOpacity = cleared ? 0.0 : (puff.maxOpacity || 0.72) * dmFactor;
+      }
+
+      // 3. Rebuild Realistic PBR 3D Gothic Landmarks (preserve shared PBR materials!)
+      disposeGroupChildren(this.locationsGroup, true);
+      this.locationEntries = [];
+      this.animatedUpdaters = [];
+      for (const loc of this.data.LOCATIONS) {
+        const isUnlocked = unlockedLocationIds.has(loc.id);
+        if (!isUnlocked && !isDmMode) continue;
+
+        const mesh = window.GothicAssets
+          ? window.GothicAssets.buildLandmarkModel(loc)
+          : buildLandmarkDiorama(loc);
+        const w = mapToWorld(loc.x, loc.y);
+        const h = sampleElevation(loc.x, loc.y);
+        mesh.position.set(w.x, h - 0.08, w.z);
+        if (!isUnlocked && isDmMode) mesh.scale.setScalar(0.85);
+        mesh.userData.location = loc;
+        this.locationsGroup.add(mesh);
+        this.locationEntries.push({ loc, pos: new THREE.Vector3(w.x, h + 3.6, w.z), isUnlocked });
+
+        // Animate attached windmill sails directly on Old Bonegrinder tower
+        if (mesh.userData.windmillHub) {
+          const hub = mesh.userData.windmillHub;
+          this.animatedUpdaters.push((t) => { hub.rotation.z = -t * 0.95; });
+        }
+      }
+
+      // 4. Rebuild Lifelike Animated Story Vignettes
+      disposeGroupChildren(this.storiesGroup);
+      this.storyEntries = [];
+      for (const evt of storyEvents || []) {
+        const built = buildStoryDiorama(evt);
+        const w = mapToWorld(evt.x, evt.y);
+        const h = sampleElevation(evt.x, evt.y);
+        built.group.position.set(w.x, h, w.z);
+        built.group.userData.storyEvent = evt;
+        this.storiesGroup.add(built.group);
+        this.animatedUpdaters.push(built.update);
+        this.storyEntries.push({ evt, pos: new THREE.Vector3(w.x, h + 4.0, w.z) });
+      }
+
+      // 5. Rebuild 3D Custom Cartographer Wax-Seal Map Pins
+      disposeGroupChildren(this.pinsGroup);
+      this.pinEntries = [];
+      const PIN_COLORS = {
+        clue: 0x8b5fbf,
+        danger: 0xb52b24,
+        camp: 0x4b7d48,
+        rumor: 0xc28a3c,
+        note: 0x4b7899
+      };
+      for (const pin of pins || []) {
+        const pg = new THREE.Group();
+        const needle = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.06, 0.03, 2.2, 6),
+          new THREE.MeshStandardMaterial({ color: 0xb8964e, metalness: 0.78, roughness: 0.3 })
+        );
+        needle.position.y = 1.1;
+        const head = new THREE.Mesh(
+          new THREE.SphereGeometry(0.52, 12, 12),
+          new THREE.MeshStandardMaterial({ color: PIN_COLORS[pin.category] || 0xb52b24, roughness: 0.42 })
+        );
+        head.position.y = 2.35;
+        head.castShadow = true;
+        pg.add(needle, head);
+        const w = mapToWorld(pin.x, pin.y);
+        const h = sampleElevation(pin.x, pin.y);
+        pg.position.set(w.x, h, w.z);
+        pg.userData.customPin = pin;
+        this.pinsGroup.add(pg);
+        this.pinEntries.push({ pin, pos: new THREE.Vector3(w.x, h + 3.4, w.z) });
+      }
+    }
+
+    getProjectedLabels() {
+      const w = this.renderer.domElement.clientWidth;
+      const h = this.renderer.domElement.clientHeight;
+      const out = [];
+      const proj = (vec) => {
+        const v = vec.clone().project(this.camera);
+        if (v.z > 1) return null;
+        return { x: (v.x * 0.5 + 0.5) * w, y: (-v.y * 0.5 + 0.5) * h };
+      };
+
+      for (const entry of this.storyEntries) {
+        const p = proj(entry.pos);
+        if (p) out.push({ kind: 'story', id: entry.evt.id, title: entry.evt.title, x: p.x, y: p.y });
+      }
+      for (const entry of this.pinEntries) {
+        const p = proj(entry.pos);
+        if (p) out.push({ kind: 'pin', id: entry.pin.id, title: `📍 ${entry.pin.title}`, x: p.x, y: p.y });
+      }
+      if (this.distance < 138) {
+        for (const entry of this.locationEntries) {
+          const p = proj(entry.pos);
+          if (p) out.push({ kind: 'location', id: entry.loc.id, title: entry.loc.name, x: p.x, y: p.y, isUnlocked: entry.isUnlocked });
+        }
+      }
+      return out;
+    }
+
+    _startLoop() {
+      const clock = new THREE.Clock();
+      const tick = () => {
+        requestAnimationFrame(tick);
+        const dt = Math.min(clock.getDelta(), 0.05);
+        const t = clock.elapsedTime;
+
+        const lerp = 1 - Math.exp(-8 * dt);
+        this.target.lerp(this.goalTarget, lerp);
+        this.distance += (this.goalDistance - this.distance) * lerp;
+        this.azimuth += (this.goalAzimuth - this.azimuth) * lerp;
+
+        const zoomNorm = Math.max(0, Math.min(1, (this.distance - 22) / 172));
+        this.polar = 1.18 - zoomNorm * 0.66;
+
+        const sinP = Math.sin(this.polar);
+        const cosP = Math.cos(this.polar);
+        this.camera.position.set(
+          this.target.x + this.distance * sinP * Math.sin(this.azimuth),
+          this.target.y + this.distance * cosP,
+          this.target.z + this.distance * sinP * Math.cos(this.azimuth)
+        );
+        this.camera.lookAt(this.target);
+
+        for (const puff of this.mistPuffs) {
+          const curOp = puff.sprite.material.opacity;
+          const nextOp = curOp + (puff.targetOpacity - curOp) * (1 - Math.exp(-4.5 * dt));
+          puff.sprite.material.opacity = nextOp;
+          puff.sprite.visible = nextOp > 0.015;
+          if (puff.sprite.visible) {
+            const spd = puff.driftSpeed || 0.3;
+            const amp = puff.driftAmp || 1.5;
+            puff.sprite.position.x = puff.baseX + Math.sin(t * spd + puff.phase) * amp;
+            puff.sprite.position.y = puff.baseY + Math.cos(t * (spd * 1.2) + puff.phase) * 0.4;
+          }
+        }
+
+        // Animate shimmering moonlit lake water ripples
+        if (this.waterBumpTex) {
+          this.waterBumpTex.offset.x = (t * 0.018) % 1;
+          this.waterBumpTex.offset.y = (t * 0.011) % 1;
+        }
+
+        // Gently flicker off-frame study tallow candlelights
+        if (this.studyCandleL && this.studyCandleR) {
+          this.studyCandleL.intensity = 0.8 + Math.sin(t * 7.4) * 0.09 + Math.cos(t * 14.3) * 0.05;
+          this.studyCandleR.intensity = 0.68 + Math.cos(t * 6.8) * 0.08 + Math.sin(t * 12.1) * 0.04;
+        }
+
+        // Animate weather-reactive 3D particles (rain in Storm, rising embers in Blood Moon, snow/mist in Moonlit)
+        if (this.weatherPoints) {
+          const posArr = this.weatherPoints.geometry.attributes.position.array;
+          const isStorm = this.weatherMood === 'storm';
+          const isBlood = this.weatherMood === 'bloodmoon';
+          const vy = isStorm ? -38 * dt : isBlood ? 4.2 * dt : -2.2 * dt;
+          const vx = isStorm ? -10 * dt : Math.sin(t * 0.4) * 1.4 * dt;
+          const hw = WORLD_W * 0.52;
+          const hd = WORLD_D * 0.52;
+          for (let i = 0; i < posArr.length; i += 3) {
+            posArr[i] += vx;
+            posArr[i + 1] += vy;
+            if (posArr[i + 1] < 1) posArr[i + 1] = 44;
+            if (posArr[i + 1] > 46) posArr[i + 1] = 2;
+            if (posArr[i] < -hw) posArr[i] = hw;
+            if (posArr[i] > hw) posArr[i] = -hw;
+            if (posArr[i + 2] < -hd) posArr[i + 2] = hd;
+          }
+          this.weatherPoints.geometry.attributes.position.needsUpdate = true;
+        }
+
+        // Occasional distant lightning flash over Barovia in Thunderstorm mood (triggers synced thunder!)
+        if (this.weatherMood === 'storm') {
+          this.lightningTimer -= dt;
+          if (this.lightningTimer <= 0) {
+            this.lightningFlash = 3.2;
+            this.lightningTimer = 4.5 + Math.random() * 6.5;
+            if (this.callbacks.onLightningFlash) this.callbacks.onLightningFlash();
+          }
+          if (this.lightningFlash > 0) {
+            this.lightningLight.intensity = this.lightningFlash;
+            this.lightningFlash = Math.max(0, this.lightningFlash - dt * 14);
+          } else {
+            this.lightningLight.intensity = 0;
+          }
+        }
+
+        for (const fn of this.animatedUpdaters) fn(t);
+
+        this.renderer.render(this.scene, this.camera);
+
+        if (this.callbacks.onFrame) {
+          this.callbacks.onFrame({
+            distance: this.distance,
+            azimuthDeg: (this.azimuth * 180) / Math.PI,
+            zoomCloseFactor: 1 - zoomNorm
+          });
+        }
+      };
+      requestAnimationFrame(tick);
+    }
+  }
+
+  return { DioramaEngine };
+})();
