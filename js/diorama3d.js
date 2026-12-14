@@ -1138,6 +1138,7 @@ window.BaroviaDiorama3D = (() => {
       this.activeTool = 'pan';
 
       this.locationEntries = [];
+      this.rumoredEntries = [];
       this.storyEntries = [];
       this.pinEntries = [];
       this.rulerPoints = [];
@@ -1193,10 +1194,11 @@ window.BaroviaDiorama3D = (() => {
       this.container.appendChild(this.renderer.domElement);
 
       this.locationsGroup = new THREE.Group();
+      this.rumoredGroup = new THREE.Group();
       this.storiesGroup = new THREE.Group();
       this.pinsGroup = new THREE.Group();
       this.rulerGroup = new THREE.Group();
-      this.scene.add(this.locationsGroup, this.storiesGroup, this.pinsGroup, this.rulerGroup);
+      this.scene.add(this.locationsGroup, this.rumoredGroup, this.storiesGroup, this.pinsGroup, this.rulerGroup);
 
       window.addEventListener('resize', () => {
         const nw = this.container.clientWidth || window.innerWidth;
@@ -1951,6 +1953,13 @@ window.BaroviaDiorama3D = (() => {
         if (obj && obj.userData.storyEvent) return { kind: 'story', item: obj.userData.storyEvent };
       }
 
+      const rumoredHits = this.raycaster.intersectObjects(this.rumoredGroup.children, true);
+      if (rumoredHits.length > 0) {
+        let obj = rumoredHits[0].object;
+        while (obj && !obj.userData.rumoredLocation) obj = obj.parent;
+        if (obj && obj.userData.rumoredLocation) return { kind: 'rumored', item: obj.userData.rumoredLocation };
+      }
+
       const locHits = this.raycaster.intersectObjects(this.locationsGroup.children, true);
       if (locHits.length > 0) {
         let obj = locHits[0].object;
@@ -1979,7 +1988,7 @@ window.BaroviaDiorama3D = (() => {
         if (this.callbacks.onHoverStoryEvent) {
           this.callbacks.onHoverStoryEvent(hit.item, clientX, clientY);
         }
-      } else if (hit && (hit.kind === 'location' || hit.kind === 'pin')) {
+      } else if (hit && (hit.kind === 'location' || hit.kind === 'pin' || hit.kind === 'rumored')) {
         canvas.style.cursor = 'pointer';
         if (this.hoveredEventId) {
           this.hoveredEventId = null;
@@ -2015,6 +2024,9 @@ window.BaroviaDiorama3D = (() => {
       } else if (hit.kind === 'story') {
         this.focusOnMapPoint(hit.item.x, hit.item.y, 44);
         if (this.callbacks.onSelectStoryEvent) this.callbacks.onSelectStoryEvent(hit.item.id);
+      } else if (hit.kind === 'rumored') {
+        this.focusOnMapPoint(hit.item.x, hit.item.y, 52);
+        if (this.callbacks.onSelectRumored) this.callbacks.onSelectRumored(hit.item.id);
       } else if (hit.kind === 'location') {
         this.focusOnMapPoint(hit.item.x, hit.item.y, 48);
         if (this.callbacks.onSelectLocation) this.callbacks.onSelectLocation(hit.item.id);
@@ -2125,6 +2137,7 @@ window.BaroviaDiorama3D = (() => {
         weatherMood,
         revealZones,
         unlockedLocationIds,
+        rumoredLocationIds,
         trailPoints,
         storyEvents,
         pins
@@ -2212,6 +2225,43 @@ window.BaroviaDiorama3D = (() => {
         }
       }
 
+      // 3b. Rebuild 3D "Directions Given" (Rumored / Unvisited) Destination Markers above the Mists!
+      //     Lets players see where a destination lies & measure distance with the Ruler WITHOUT clearing the road fog!
+      disposeGroupChildren(this.rumoredGroup);
+      this.rumoredEntries = [];
+      const brassMat = new THREE.MeshStandardMaterial({ color: 0xd4a656, metalness: 0.72, roughness: 0.3 });
+      const glowRingMat = new THREE.MeshBasicMaterial({
+        color: 0xe6be70,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.72
+      });
+      for (const loc of this.data.LOCATIONS) {
+        if (unlockedLocationIds.has(loc.id)) continue; // Already visited -> full 3D landmark takes over!
+        if (!rumoredLocationIds || !rumoredLocationIds.has(loc.id)) continue;
+
+        const rg = new THREE.Group();
+        const ring = new THREE.Mesh(new THREE.RingGeometry(1.4, 1.85, 24), glowRingMat);
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = 0.25;
+        const spire = new THREE.Mesh(new THREE.OctahedronGeometry(0.65, 0), brassMat);
+        spire.position.y = 2.4;
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.04, 2.2, 6), brassMat);
+        stem.position.y = 1.1;
+        rg.add(ring, stem, spire);
+
+        const w = mapToWorld(loc.x, loc.y);
+        const h = sampleElevation(loc.x, loc.y);
+        rg.position.set(w.x, h + 0.1, w.z);
+        rg.userData.rumoredLocation = loc;
+        this.rumoredGroup.add(rg);
+        this.rumoredEntries.push({ loc, pos: new THREE.Vector3(w.x, h + 4.1, w.z) });
+        this.animatedUpdaters.push((t) => {
+          spire.rotation.y = t * 0.9;
+          spire.position.y = 2.4 + Math.sin(t * 2.0) * 0.22;
+        });
+      }
+
       // 4. Rebuild Lifelike Animated Story Vignettes
       disposeGroupChildren(this.storiesGroup);
       this.storyEntries = [];
@@ -2276,6 +2326,10 @@ window.BaroviaDiorama3D = (() => {
       for (const entry of this.pinEntries) {
         const p = proj(entry.pos);
         if (p) out.push({ kind: 'pin', id: entry.pin.id, title: `📍 ${entry.pin.title}`, x: p.x, y: p.y });
+      }
+      for (const entry of this.rumoredEntries) {
+        const p = proj(entry.pos);
+        if (p) out.push({ kind: 'rumored', id: entry.loc.id, title: `🧭 ${entry.loc.name}`, x: p.x, y: p.y });
       }
       if (this.distance < 138) {
         for (const entry of this.locationEntries) {

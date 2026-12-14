@@ -63,6 +63,7 @@
       weatherMood: 'moonlit',
       unlockedMilestones: ['arc-a', 'arc-b', 'arc-c', 'arc-d'],
       unlockedSubStops: [],
+      rumoredLocations: [],
       milestoneDays,
       scrubDay: 4,
       customReveals: [],
@@ -102,6 +103,7 @@
     const payload = {
       unlockedMilestones: st.unlockedMilestones,
       unlockedSubStops: st.unlockedSubStops || [],
+      rumoredLocations: st.rumoredLocations || [],
       milestoneDays: st.milestoneDays,
       scrubDay: st.scrubDay,
       weatherMood: st.weatherMood,
@@ -129,7 +131,8 @@
         notesByEvent: { ...defaults.notesByEvent, ...(fromHash.notesByEvent || {}) },
         customReveals: Array.isArray(fromHash.customReveals) ? fromHash.customReveals : [],
         pins: Array.isArray(fromHash.pins) ? fromHash.pins : [],
-        unlockedSubStops: Array.isArray(fromHash.unlockedSubStops) ? fromHash.unlockedSubStops : []
+        unlockedSubStops: Array.isArray(fromHash.unlockedSubStops) ? fromHash.unlockedSubStops : [],
+        rumoredLocations: Array.isArray(fromHash.rumoredLocations) ? fromHash.rumoredLocations : []
       };
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(merged)); } catch (_) {}
       return merged;
@@ -148,7 +151,8 @@
         notesByEvent: { ...defaults.notesByEvent, ...(parsed.notesByEvent || {}) },
         customReveals: Array.isArray(parsed.customReveals) ? parsed.customReveals : [],
         pins: Array.isArray(parsed.pins) ? parsed.pins : [],
-        unlockedSubStops: Array.isArray(parsed.unlockedSubStops) ? parsed.unlockedSubStops : []
+        unlockedSubStops: Array.isArray(parsed.unlockedSubStops) ? parsed.unlockedSubStops : [],
+        rumoredLocations: Array.isArray(parsed.rumoredLocations) ? parsed.rumoredLocations : []
       };
     } catch (_) {
       return defaults;
@@ -278,6 +282,7 @@
       latestMilestone,
       revealZones,
       unlockedLocationIds,
+      rumoredLocationIds: new Set(state.rumoredLocations || []),
       trailPoints: fullTrailPoints,
       trailUpToSelectedDay,
       partyPos,
@@ -377,6 +382,9 @@
     onSelectLocation(locId) {
       openChronicle('location', locId);
     },
+    onSelectRumored(locId) {
+      openChronicle('rumored', locId);
+    },
     onSelectPin(pinId) {
       const pin = (state.pins || []).find((p) => p.id === pinId);
       if (pin) openPinModal(pin);
@@ -455,7 +463,9 @@
           ? 'proj-label proj-label-story'
           : item.kind === 'pin'
             ? 'proj-label proj-label-pin'
-            : `proj-label proj-label-location ${item.isUnlocked === false ? 'is-dm-hidden' : ''}`;
+            : item.kind === 'rumored'
+              ? 'proj-label proj-label-rumored'
+              : `proj-label proj-label-location ${item.isUnlocked === false ? 'is-dm-hidden' : ''}`;
 
         if (item.kind === 'story') {
           el.innerHTML = `<span class="story-crest-dot">✦</span><span class="story-label-text">${item.title}</span>`;
@@ -476,6 +486,10 @@
               diorama.focusOnMapPoint(pin.x, pin.y, 44);
               openPinModal(pin);
             }
+          } else if (item.kind === 'rumored') {
+            const loc = DATA.LOCATIONS.find((x) => x.id === item.id);
+            if (loc) diorama.focusOnMapPoint(loc.x, loc.y, 52);
+            openChronicle('rumored', item.id);
           } else {
             const loc = DATA.LOCATIONS.find((x) => x.id === item.id);
             if (loc) diorama.focusOnMapPoint(loc.x, loc.y, 48);
@@ -645,6 +659,19 @@
       dom.chronicleDesc.textContent = evt.lore || '';
       dom.chronicleNotes.value = state.notesByEvent[evt.id] || '';
       dom.chronicleCard.classList.remove('hidden');
+    } else if (kind === 'rumored') {
+      const loc = DATA.LOCATIONS.find((l) => l.id === id);
+      if (!loc) {
+        if (!silent) closeChronicle();
+        return;
+      }
+      activeChronicle = { kind: 'location', id };
+      dom.chronicleKicker.textContent = `🧭 Directions Given · Unvisited (${loc.region})`;
+      dom.chronicleTitle.textContent = loc.name;
+      dom.chronicleSub.textContent = 'Location marked from directions — road still shrouded in mist';
+      dom.chronicleDesc.textContent = 'You have been given explicit directions to this location, though you have not yet traveled there. Use the 📏 Ruler tool to measure its distance and travel time from your current position.';
+      dom.chronicleNotes.value = state.notesByLocation[loc.id] || '';
+      dom.chronicleCard.classList.remove('hidden');
     } else {
       const loc = DATA.LOCATIONS.find((l) => l.id === id);
       if (!loc || (!view.isDmMode && !view.unlockedLocationIds.has(loc.id))) {
@@ -715,7 +742,9 @@
 
   function renderTarokkaDrawer(view) {
     dom.tarokkaList.innerHTML = '';
-    const availableLocs = DATA.LOCATIONS.filter((l) => view.isDmMode || view.unlockedLocationIds.has(l.id));
+    const availableLocs = DATA.LOCATIONS.filter((l) =>
+      view.isDmMode || view.unlockedLocationIds.has(l.id) || (view.rumoredLocationIds && view.rumoredLocationIds.has(l.id))
+    );
 
     for (const slot of TAROKKA_SLOTS) {
       const entry = (state.tarokka && state.tarokka[slot.id]) || { notes: '', locationId: '', identified: false, found: false };
@@ -839,6 +868,45 @@
 
   function renderDmMilestones(view) {
     dom.dmMilestonesList.innerHTML = '';
+
+    // 1. DM "Directions Given (Unvisited)" section — mark any unvisited location on the map without clearing road fog!
+    const unvisitedLocs = DATA.LOCATIONS.filter((l) => !view.unlockedLocationIds.has(l.id));
+    if (unvisitedLocs.length > 0) {
+      const dirHead = document.createElement('div');
+      dirHead.className = 'dm-act-label';
+      dirHead.textContent = '🧭 Directions Given (Mark Location Only)';
+      dom.dmMilestonesList.appendChild(dirHead);
+
+      const dirGrid = document.createElement('div');
+      dirGrid.className = 'dm-directions-grid';
+      const rumSet = new Set(state.rumoredLocations || []);
+
+      for (const loc of unvisitedLocs) {
+        const isChecked = rumSet.has(loc.id);
+        const lbl = document.createElement('label');
+        lbl.className = `dm-dir-item ${isChecked ? 'is-checked' : ''}`;
+        lbl.title = `Show ${loc.name} above the Mists without unlocking the path to it`;
+        const chk = document.createElement('input');
+        chk.type = 'checkbox';
+        chk.checked = isChecked;
+        chk.addEventListener('change', () => {
+          if (!Array.isArray(state.rumoredLocations)) state.rumoredLocations = [];
+          if (chk.checked) {
+            if (!state.rumoredLocations.includes(loc.id)) state.rumoredLocations.push(loc.id);
+          } else {
+            state.rumoredLocations = state.rumoredLocations.filter((id) => id !== loc.id);
+          }
+          saveState();
+          renderAll();
+        });
+        const sp = document.createElement('span');
+        sp.textContent = loc.name;
+        lbl.append(chk, sp);
+        dirGrid.appendChild(lbl);
+      }
+      dom.dmMilestonesList.appendChild(dirGrid);
+    }
+
     for (const act of TIMELINE.ACTS) {
       const lbl = document.createElement('div');
       lbl.className = 'dm-act-label';
