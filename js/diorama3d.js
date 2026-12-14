@@ -1954,21 +1954,24 @@ window.BaroviaDiorama3D = (() => {
       this.scene.add(this.livingGroup);
 
       // 1. Circling Gothic Ravens (subtle slow-orbiting silhouettes above Ravenloft, Bonegrinder & Vallaki)
-      const ravenMat = new THREE.MeshBasicMaterial({ color: 0x101218, side: THREE.DoubleSide });
-      const bodyGeo = new THREE.ConeGeometry(0.11, 0.56, 4);
+      const ravenMat = new THREE.MeshBasicMaterial({ color: 0x0b0d12, side: THREE.DoubleSide });
+      const bodyGeo = new THREE.ConeGeometry(0.16, 0.84, 4);
       bodyGeo.rotateX(Math.PI / 2);
-      const wingGeo = new THREE.PlaneGeometry(0.62, 0.22);
-      wingGeo.translate(0.31, 0, 0);
+      const wingGeo = new THREE.PlaneGeometry(0.95, 0.34);
+      wingGeo.translate(0.475, 0, 0);
 
+      const locById = new Map((this.data.LOCATIONS || []).map((l) => [l.id, l]));
       const flockSpecs = [
-        { locId: 'castle-ravenloft', mx: 1058, my: 452, count: 5, minR: 4.2, maxR: 7.4, alt: 8.6 },
-        { locId: 'old-bonegrinder', mx: 882, my: 462, count: 2, minR: 3.0, maxR: 4.5, alt: 5.4 },
-        { locId: 'vallaki', mx: 718, my: 404, count: 2, minR: 4.2, maxR: 5.8, alt: 5.8 }
+        { locId: 'castle-ravenloft', count: 5, minR: 4.5, maxR: 8.2, alt: 8.8 },
+        { locId: 'old-bonegrinder', count: 2, minR: 3.2, maxR: 4.8, alt: 5.6 },
+        { locId: 'vallaki', count: 2, minR: 4.4, maxR: 6.2, alt: 6.0 }
       ];
 
       for (const spec of flockSpecs) {
-        const center = mapToWorld(spec.mx, spec.my);
-        const baseH = sampleElevation(spec.mx, spec.my);
+        const loc = locById.get(spec.locId);
+        if (!loc) continue;
+        const center = mapToWorld(loc.x, loc.y);
+        const baseH = sampleElevation(loc.x, loc.y);
         const flockGroup = new THREE.Group();
         this.livingGroup.add(flockGroup);
         const birds = [];
@@ -1991,15 +1994,15 @@ window.BaroviaDiorama3D = (() => {
             wingR,
             cx: center.x,
             cz: center.z,
-            baseY: baseH + spec.alt + (i % 3) * 0.85,
+            baseY: baseH + spec.alt + (i % 3) * 0.9,
             radius: spec.minR + frac * (spec.maxR - spec.minR),
             ecc: 0.78 + (i % 2) * 0.16,
             speed: (0.28 + (i % 3) * 0.055) * (i % 2 === 0 ? 1 : -1),
-            phase: (i / spec.count) * Math.PI * 2 + spec.mx * 0.01,
+            phase: (i / spec.count) * Math.PI * 2 + loc.x * 0.01,
             flapPhase: i * 1.9
           });
         }
-        this.ravenFlocks.push({ group: flockGroup, locId: spec.locId, mx: spec.mx, my: spec.my, birds });
+        this.ravenFlocks.push({ group: flockGroup, locId: spec.locId, mx: loc.x, my: loc.y, birds });
       }
 
       // 2. Soft Radial Smoke / Waterfall Spray Texture (shared 64x64 canvas, tiny RAM!)
@@ -2007,26 +2010,30 @@ window.BaroviaDiorama3D = (() => {
       sc.width = 64;
       sc.height = 64;
       const sctx = sc.getContext('2d');
-      const sg = sctx.createRadialGradient(32, 32, 2, 32, 32, 30);
-      sg.addColorStop(0, 'rgba(225, 232, 240, 0.72)');
-      sg.addColorStop(0.5, 'rgba(182, 192, 206, 0.34)');
+      const sg = sctx.createRadialGradient(32, 32, 3, 32, 32, 30);
+      sg.addColorStop(0, 'rgba(242, 246, 252, 0.92)');
+      sg.addColorStop(0.45, 'rgba(204, 214, 228, 0.56)');
+      sg.addColorStop(0.8, 'rgba(164, 176, 194, 0.20)');
       sg.addColorStop(1, 'rgba(140, 150, 165, 0)');
       sctx.fillStyle = sg;
       sctx.fillRect(0, 0, 64, 64);
       const wispTex = new THREE.CanvasTexture(sc);
 
-      // Gentle Chimney & Campfire Smoke Wisps at revealed settlements
+      // Clearly legible, haunting Chimney & Campfire Smoke Wisps anchored to exact landmark coordinates
       const smokeEmitters = [
-        { locId: 'village-of-barovia', mx: 1365, my: 558, count: 4, color: 0xbcc4ce, maxOp: 0.28, rise: 3.4, scale: 1.5, offY: 1.4 },
-        { locId: 'tser-pool', mx: 1138, my: 632, count: 5, color: 0xd8c8b4, maxOp: 0.34, rise: 3.8, scale: 1.4, offY: 0.6 },
-        { locId: 'old-bonegrinder', mx: 882, my: 462, count: 3, color: 0xb0b8c4, maxOp: 0.26, rise: 3.2, scale: 1.35, offY: 2.3 },
-        { locId: 'vallaki', mx: 718, my: 404, count: 5, color: 0xc2cad4, maxOp: 0.28, rise: 3.6, scale: 1.55, offY: 1.6 },
-        { locId: 'krezk', mx: 196, my: 452, count: 4, color: 0xc0c8d2, maxOp: 0.26, rise: 3.2, scale: 1.4, offY: 1.5 }
+        { locId: 'village-of-barovia', count: 6, color: 0xc8d2de, maxOp: 0.56, rise: 6.2, scale: 2.6, offY: 1.5, spread: 1.1 },
+        { locId: 'tser-pool', count: 6, color: 0xe6d2bc, maxOp: 0.64, rise: 6.6, scale: 2.8, offY: 0.9, spread: 0.5 },
+        { locId: 'vallaki-vistani', count: 6, color: 0xe6d2bc, maxOp: 0.62, rise: 6.4, scale: 2.6, offY: 0.9, spread: 0.5 },
+        { locId: 'old-bonegrinder', count: 5, color: 0xbcc6d4, maxOp: 0.54, rise: 6.0, scale: 2.4, offY: 2.6, spread: 0.35 },
+        { locId: 'vallaki', count: 6, color: 0xcbd4e0, maxOp: 0.56, rise: 6.4, scale: 2.7, offY: 1.8, spread: 1.3 },
+        { locId: 'krezk', count: 5, color: 0xc8d2de, maxOp: 0.52, rise: 5.8, scale: 2.5, offY: 1.7, spread: 1.0 }
       ];
 
       for (const em of smokeEmitters) {
-        const w = mapToWorld(em.mx, em.my);
-        const h = sampleElevation(em.mx, em.my);
+        const loc = locById.get(em.locId);
+        if (!loc) continue;
+        const w = mapToWorld(loc.x, loc.y);
+        const h = sampleElevation(loc.x, loc.y);
         for (let i = 0; i < em.count; i++) {
           const mat = new THREE.SpriteMaterial({
             map: wispTex,
@@ -2040,13 +2047,13 @@ window.BaroviaDiorama3D = (() => {
           this.smokePuffs.push({
             sprite: sp,
             locId: em.locId,
-            mx: em.mx,
-            my: em.my,
-            baseX: w.x + ((i % 3) - 1) * 0.55,
+            mx: loc.x,
+            my: loc.y,
+            baseX: w.x + ((i % 3) - 1) * em.spread,
             baseY: h + em.offY,
-            baseZ: w.z + (((i + 1) % 3) - 1) * 0.45,
+            baseZ: w.z + (((i + 1) % 3) - 1) * (em.spread * 0.8),
             phase: i / em.count,
-            speed: 0.13 + (i % 2) * 0.025,
+            speed: 0.14 + (i % 2) * 0.025,
             rise: em.rise,
             baseScale: em.scale,
             maxOp: em.maxOp,
@@ -2055,19 +2062,19 @@ window.BaroviaDiorama3D = (() => {
         }
       }
 
-      // 3. Tser Falls Waterfall Spray & Gorge Mist Plume (where River Ivlis plunges into Tser Pool)
+      // 3. Tser Falls Waterfall Spray & Gorge Mist Plume (where River Ivlis plunges from Tser Falls into Tser Pool)
       const fallsPts = [
-        { mx: 1094, my: 540 },
-        { mx: 1106, my: 554 }
+        { mx: 1068, my: 534 },
+        { mx: 1088, my: 552 }
       ];
       for (let k = 0; k < fallsPts.length; k++) {
         const fp = fallsPts[k];
         const w = mapToWorld(fp.mx, fp.my);
         const h = sampleElevation(fp.mx, fp.my);
-        for (let i = 0; i < 4; i++) {
+        for (let i = 0; i < 5; i++) {
           const mat = new THREE.SpriteMaterial({
             map: wispTex,
-            color: 0xd6e6f2,
+            color: 0xdcecf8,
             transparent: true,
             opacity: 0,
             depthWrite: false
@@ -2078,14 +2085,14 @@ window.BaroviaDiorama3D = (() => {
             sprite: sp,
             mx: fp.mx,
             my: fp.my,
-            baseX: w.x + (i - 1.5) * 0.45,
-            baseY: h + 0.35,
-            baseZ: w.z + (k - 0.5) * 0.5,
-            phase: (i * 0.25 + k * 0.13) % 1,
-            speed: 0.22 + (i % 2) * 0.04,
-            rise: 2.3,
-            baseScale: 2.4,
-            maxOp: 0.36,
+            baseX: w.x + (i - 2) * 0.55,
+            baseY: h + 0.5,
+            baseZ: w.z + (k - 0.5) * 0.65,
+            phase: (i * 0.2 + k * 0.11) % 1,
+            speed: 0.21 + (i % 2) * 0.04,
+            rise: 4.2,
+            baseScale: 3.6,
+            maxOp: 0.62,
             active: false
           });
         }
