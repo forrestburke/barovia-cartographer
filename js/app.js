@@ -81,7 +81,6 @@
   }
 
   let state = loadState();
-  let playTimer = null;
   let activeChronicle = null; // { kind: 'story' | 'location', id }
   let activeTool = 'pan'; // 'pan' | 'pin' | 'ruler' | 'dm-reveal'
   let gestureFaded = false;
@@ -330,7 +329,6 @@
     btnImport: document.getElementById('btn-import'),
     fileImportInput: document.getElementById('file-import-input'),
     btnDmReset: document.getElementById('btn-dm-reset'),
-    btnPlay: document.getElementById('btn-play'),
     timelineStoryNow: document.getElementById('timeline-story-now'),
     statBarovia: document.getElementById('stat-barovia'),
     statTravel: document.getElementById('stat-travel'),
@@ -633,7 +631,6 @@
         : `DM: Click to unlock up to ${m.arcCode}: ${m.title} (Day ${mDay})`;
       chip.innerHTML = `<span class="chip-day">D${mDay}</span><span>${m.title}</span>`;
       chip.addEventListener('click', () => {
-        stopPlayback();
         if (!isUnlocked && view.isDmMode) {
           const idx = TIMELINE.MILESTONES.findIndex((x) => x.id === m.id);
           state.unlockedMilestones = TIMELINE.MILESTONES.slice(0, idx + 1).map((x) => x.id);
@@ -1062,43 +1059,7 @@
     }
   }
 
-  // ==================== PLAYBACK & CONTROLS ====================
-  function togglePlayback() {
-    if (playTimer) {
-      stopPlayback();
-      return;
-    }
-    const maxDay = getMaxCampaignDay();
-    if (maxDay <= 1) return;
-    if (state.scrubDay >= maxDay) {
-      state.scrubDay = 1;
-      renderAll();
-    }
-    dom.btnPlay.textContent = '⏸';
-    playTimer = setInterval(() => {
-      const limit = getMaxCampaignDay();
-      if (state.scrubDay >= limit) {
-        stopPlayback();
-        return;
-      }
-      state.scrubDay += 1;
-      saveState();
-      renderAll();
-      const view = computeViewState();
-      if (view.partyPos) {
-        diorama.focusOnMapPoint(view.partyPos.x, view.partyPos.y, 48);
-      }
-    }, 1400);
-  }
-
-  function stopPlayback() {
-    if (playTimer) {
-      clearInterval(playTimer);
-      playTimer = null;
-    }
-    dom.btnPlay.textContent = '▶';
-  }
-
+  // ==================== CONTROLS ====================
   // Events
   dom.btnCompass.addEventListener('click', () => {
     diorama.resetView();
@@ -1280,10 +1241,7 @@
     renderAll();
   });
 
-  dom.btnPlay.addEventListener('click', togglePlayback);
-
   dom.timelineSlider.addEventListener('input', () => {
-    stopPlayback();
     state.scrubDay = parseInt(dom.timelineSlider.value, 10) || 1;
     saveState();
     renderAll();
