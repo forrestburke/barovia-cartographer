@@ -398,7 +398,7 @@ window.BaroviaDiorama3D = (() => {
     return tex;
   }
 
-  // Multi-variant organic valley mist textures (spooky moonlit slate & pale mist)
+  // Multi-variant organic smoky mist wisp textures (moody translucent gothic fog, never snow-white!)
   function createMistCloudTextures() {
     const variants = [];
     for (let v = 0; v < 3; v++) {
@@ -407,19 +407,19 @@ window.BaroviaDiorama3D = (() => {
       c.height = 128;
       const ctx = c.getContext('2d');
       const puffs = [
-        [80, 68, 44, 34, 0.8],
-        [52, 64, 34, 26, 0.7],
-        [108, 66, 36, 28, 0.7],
-        [68, 48 + v * 4, 32, 24, 0.62],
-        [96, 52 - v * 3, 30, 22, 0.6],
-        [78, 82, 38, 20, 0.52]
+        [80, 68, 46, 32, 0.52],
+        [50, 64, 36, 24, 0.44],
+        [110, 66, 38, 26, 0.44],
+        [68, 48 + v * 4, 34, 22, 0.38],
+        [96, 52 - v * 3, 32, 20, 0.36],
+        [78, 82, 40, 18, 0.32]
       ];
       for (const [px, py, rx, ry, alpha] of puffs) {
         const g = ctx.createRadialGradient(px, py - 4, 4, px, py, rx);
-        g.addColorStop(0, `rgba(206, 210, 214, ${alpha})`);
-        g.addColorStop(0.5, `rgba(156, 164, 174, ${alpha * 0.65})`);
-        g.addColorStop(0.84, `rgba(104, 114, 128, ${alpha * 0.22})`);
-        g.addColorStop(1, 'rgba(80, 88, 102, 0)');
+        g.addColorStop(0, `rgba(128, 140, 158, ${alpha})`);
+        g.addColorStop(0.5, `rgba(74, 84, 102, ${alpha * 0.65})`);
+        g.addColorStop(0.84, `rgba(38, 44, 58, ${alpha * 0.25})`);
+        g.addColorStop(1, 'rgba(20, 24, 34, 0)');
         ctx.save();
         ctx.translate(px, py);
         ctx.scale(1, ry / rx);
@@ -1249,26 +1249,26 @@ window.BaroviaDiorama3D = (() => {
         moonlit: {
           bg: 0x0c0b0f, fog: 0x0e0d12, fogDensity: 0.0034,
           hemiSky: 0x889eb8, hemiGround: 0x261d17, hemiInt: 0.58,
-          keyCol: 0xedd6b4, keyInt: 1.25, rimCol: 0x52749e, rimInt: 0.68,
-          mistCol: 0xaeb5bd, mistEmissive: 0x1b2029
+          keyCol: 0xedd6b4, keyInt: 1.38, rimCol: 0x52749e, rimInt: 0.68,
+          mistCol: 0x7b889c
         },
         dusk: {
           bg: 0x1a1310, fog: 0x1e1612, fogDensity: 0.0031,
           hemiSky: 0xd49c74, hemiGround: 0x332218, hemiInt: 0.66,
-          keyCol: 0xffc082, keyInt: 1.32, rimCol: 0x7c5c6e, rimInt: 0.55,
-          mistCol: 0xc2b4a4, mistEmissive: 0x2b1e16
+          keyCol: 0xffc082, keyInt: 1.38, rimCol: 0x7c5c6e, rimInt: 0.55,
+          mistCol: 0x857468
         },
         storm: {
           bg: 0x07090e, fog: 0x0a0d14, fogDensity: 0.0044,
           hemiSky: 0x52647d, hemiGround: 0x161920, hemiInt: 0.44,
-          keyCol: 0xa2b8d4, keyInt: 0.92, rimCol: 0x416085, rimInt: 0.78,
-          mistCol: 0x8d97a6, mistEmissive: 0x121824
+          keyCol: 0xa2b8d4, keyInt: 0.98, rimCol: 0x416085, rimInt: 0.78,
+          mistCol: 0x5c687a
         },
         bloodmoon: {
           bg: 0x140709, fog: 0x1a090c, fogDensity: 0.0038,
           hemiSky: 0xb84a4a, hemiGround: 0x241010, hemiInt: 0.54,
-          keyCol: 0xff9284, keyInt: 1.18, rimCol: 0xa82626, rimInt: 0.85,
-          mistCol: 0xb89c9e, mistEmissive: 0x361214
+          keyCol: 0xff9284, keyInt: 1.24, rimCol: 0xa82626, rimInt: 0.85,
+          mistCol: 0x855258
         }
       };
       const m = moods[this.weatherMood] || moods.moonlit;
@@ -1694,10 +1694,12 @@ window.BaroviaDiorama3D = (() => {
     }
 
     _buildMistLayer() {
-      // 1. Solid Opaque 3D Valley Mist Blanket (sits at elev + 1.75 so tall 3.0-4.2 spruce crowns peek eerily out!)
-      const segX = 88;
-      const segZ = 58;
-      const fogGeo = new THREE.PlaneGeometry(WORLD_W + 2, WORLD_D + 2, segX, segZ);
+      // 1. Deep Nocturnal Gothic Fog-of-War Sea (dark charcoal-indigo swirling mist, NEVER snow-white!)
+      //    Floats as a softly smoothed cloud canopy so it looks like rolling fog rather than snowdrifts,
+      //    while letting tall dark spruce crowns (3.0–4.2) peek eerily through!
+      const segX = 72;
+      const segZ = 48;
+      const fogGeo = new THREE.PlaneGeometry(WORLD_W + 4, WORLD_D + 4, segX, segZ);
       fogGeo.rotateX(-Math.PI / 2);
       const pos = fogGeo.attributes.position;
       for (let i = 0; i < pos.count; i++) {
@@ -1705,7 +1707,17 @@ window.BaroviaDiorama3D = (() => {
         const wz = pos.getZ(i);
         const mx = (wx / WORLD_W + 0.5) * 1600;
         const my = (wz / WORLD_D + 0.5) * 1050;
-        pos.setY(i, sampleElevation(mx, my) + 1.75);
+        // Softly smoothed elevation + billowing wave so it never shrink-wraps sharp peaks like snow
+        const eCenter = sampleElevation(mx, my);
+        const eAvg = (
+          eCenter +
+          sampleElevation(mx + 45, my) +
+          sampleElevation(mx - 45, my) +
+          sampleElevation(mx, my + 45) +
+          sampleElevation(mx, my - 45)
+        ) / 5;
+        const baseY = Math.max(eCenter + 1.55, eAvg + 1.9);
+        pos.setY(i, baseY + Math.sin(wx * 0.09) * 0.35 + Math.cos(wz * 0.11) * 0.35);
       }
       fogGeo.computeVertexNormals();
 
@@ -1715,21 +1727,25 @@ window.BaroviaDiorama3D = (() => {
       this.fogCtx = this.fogCanvas.getContext('2d');
       this.fogAlphaTex = new THREE.CanvasTexture(this.fogCanvas);
 
-      // Ethereal marbled swirling cloud texture for the Fog Blanket (no more smooth grey snowdrift look!)
+      // Deep dark-slate & moody smoky swirling mist texture (dark void + ghostly silver-blue wisps!)
       const cloudTexCanvas = document.createElement('canvas');
       cloudTexCanvas.width = 256;
       cloudTexCanvas.height = 256;
       const cctx = cloudTexCanvas.getContext('2d');
-      cctx.fillStyle = '#8b94a2';
+      cctx.fillStyle = '#1d222c';
       cctx.fillRect(0, 0, 256, 256);
-      for (let i = 0; i < 95; i++) {
+      for (let i = 0; i < 120; i++) {
         const cx = Math.random() * 256;
         const cy = Math.random() * 256;
-        const rad = 24 + Math.random() * 52;
+        const rad = 22 + Math.random() * 54;
         const g = cctx.createRadialGradient(cx, cy, 4, cx, cy, rad);
-        const bright = i % 3 === 0 ? 'rgba(218, 224, 232, 0.34)' : (i % 3 === 1 ? 'rgba(130, 142, 160, 0.3)' : 'rgba(66, 74, 92, 0.28)');
-        g.addColorStop(0, bright);
-        g.addColorStop(1, 'rgba(120, 130, 146, 0)');
+        const tint = i % 4 === 0
+          ? 'rgba(92, 106, 128, 0.34)'
+          : i % 4 === 1
+            ? 'rgba(54, 64, 82, 0.42)'
+            : 'rgba(18, 21, 29, 0.52)';
+        g.addColorStop(0, tint);
+        g.addColorStop(1, 'rgba(24, 28, 38, 0)');
         cctx.fillStyle = g;
         cctx.beginPath();
         cctx.arc(cx, cy, rad, 0, Math.PI * 2);
@@ -1740,9 +1756,8 @@ window.BaroviaDiorama3D = (() => {
       this.fogCloudMap.wrapT = THREE.RepeatWrapping;
       this.fogCloudMap.repeat.set(4.5, 3);
 
-      // Unlit ethereal mist material so it looks like luminous drifting gothic fog rather than shaded snow!
       this.fogBlanketMat = new THREE.MeshBasicMaterial({
-        color: 0xbac3cf,
+        color: 0x7b889c,
         map: this.fogCloudMap,
         transparent: true,
         opacity: 0.96,
@@ -1753,7 +1768,7 @@ window.BaroviaDiorama3D = (() => {
       this.fogBlanketMesh = new THREE.Mesh(fogGeo, this.fogBlanketMat);
       this.scene.add(this.fogBlanketMesh);
 
-      // 2. Organic moonlit billowing cloud sprites drifting across the shrouded mist sea
+      // 2. Ghostly smoky mist wisps drifting across the dark fog sea
       const mistTextures = createMistCloudTextures();
       this.mistGroup = new THREE.Group();
       this.scene.add(this.mistGroup);
@@ -1771,14 +1786,14 @@ window.BaroviaDiorama3D = (() => {
           const matLow = new THREE.SpriteMaterial({
             map: mistTextures[texIdx],
             transparent: true,
-            opacity: 0.72,
+            opacity: 0.54,
             depthWrite: false,
-            color: 0xbcc4ce
+            color: 0x8a97ab
           });
           const spLow = new THREE.Sprite(matLow);
-          const scaleLow = 28.5 + ((r * 7 + c * 13) % 4) * 2.0;
-          spLow.scale.set(scaleLow, scaleLow * 0.48, 1);
-          spLow.position.set(w.x, elev + 2.3 + ((c + r) % 2) * 0.35, w.z);
+          const scaleLow = 30 + ((r * 7 + c * 13) % 4) * 2.2;
+          spLow.scale.set(scaleLow, scaleLow * 0.45, 1);
+          spLow.position.set(w.x, elev + 2.5 + ((c + r) % 2) * 0.35, w.z);
           this.mistGroup.add(spLow);
 
           this.mistPuffs.push({
@@ -1787,24 +1802,24 @@ window.BaroviaDiorama3D = (() => {
             baseX: w.x,
             baseY: spLow.position.y,
             phase: (r * 1.3 + c * 0.9) % 6.28,
-            driftSpeed: 0.25,
-            driftAmp: 1.6,
-            maxOpacity: 0.72,
-            targetOpacity: 0.72
+            driftSpeed: 0.28,
+            driftAmp: 2.2,
+            maxOpacity: 0.54,
+            targetOpacity: 0.54
           });
 
           if ((r + c) % 2 === 0) {
             const matHigh = new THREE.SpriteMaterial({
               map: mistTextures[(texIdx + 1) % mistTextures.length],
               transparent: true,
-              opacity: 0.38,
+              opacity: 0.3,
               depthWrite: false,
-              color: 0xa6b4c4
+              color: 0x6c7a90
             });
             const spHigh = new THREE.Sprite(matHigh);
-            const scaleHigh = scaleLow * 1.1;
-            spHigh.scale.set(scaleHigh, scaleHigh * 0.42, 1);
-            spHigh.position.set(w.x + 2.2, elev + 4.1, w.z - 1.5);
+            const scaleHigh = scaleLow * 1.15;
+            spHigh.scale.set(scaleHigh, scaleHigh * 0.38, 1);
+            spHigh.position.set(w.x + 2.4, elev + 4.3, w.z - 1.5);
             this.mistGroup.add(spHigh);
 
             this.mistPuffs.push({
@@ -1813,10 +1828,10 @@ window.BaroviaDiorama3D = (() => {
               baseX: spHigh.position.x,
               baseY: spHigh.position.y,
               phase: (r * 2.1 + c * 1.7) % 6.28,
-              driftSpeed: 0.44,
-              driftAmp: 2.6,
-              maxOpacity: 0.38,
-              targetOpacity: 0.38
+              driftSpeed: 0.46,
+              driftAmp: 3.4,
+              maxOpacity: 0.3,
+              targetOpacity: 0.3
             });
           }
         }
