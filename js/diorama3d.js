@@ -1871,6 +1871,7 @@ window.BaroviaDiorama3D = (() => {
 
     _bindControls() {
       const el = this.renderer.domElement;
+      el.style.touchAction = 'none';
       el.addEventListener('contextmenu', (e) => e.preventDefault());
 
       el.addEventListener('wheel', (e) => {
@@ -1879,18 +1880,83 @@ window.BaroviaDiorama3D = (() => {
         this.goalDistance = Math.max(22, Math.min(198, this.goalDistance * factor));
       }, { passive: false });
 
+      // Multi-touch pointer tracking (supports 1-finger pan/tap + 2-finger pinch-zoom & twist-spin!)
+      const activePointers = new Map();
+      let prevPinchDist = 0;
+      let prevPinchAngle = 0;
+      let prevMid = { x: 0, y: 0 };
+
+      const getTwoPointerMetrics = () => {
+        const pts = Array.from(activePointers.values());
+        const a = pts[0];
+        const b = pts[1];
+        return {
+          dist: Math.hypot(b.x - a.x, b.y - a.y),
+          angle: Math.atan2(b.y - a.y, b.x - a.x),
+          midX: (a.x + b.x) / 2,
+          midY: (a.y + b.y) / 2
+        };
+      };
+
       el.addEventListener('pointerdown', (e) => {
-        this.pointerStart = { x: e.clientX, y: e.clientY };
-        this.hasDragged = false;
-        if (e.button === 2 || (e.button === 0 && e.shiftKey)) {
-          this.isSpinning = true;
-        } else if (e.button === 0) {
-          this.isPanning = true;
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        try { el.setPointerCapture(e.pointerId); } catch (_) {}
+
+        if (activePointers.size === 2) {
+          // Enter 2-finger pinch-zoom + twist-spin gesture
+          this.isPanning = false;
+          this.isSpinning = false;
+          this.hasDragged = true;
+          const m = getTwoPointerMetrics();
+          prevPinchDist = m.dist;
+          prevPinchAngle = m.angle;
+          prevMid = { x: m.midX, y: m.midY };
+          return;
         }
-        el.setPointerCapture(e.pointerId);
+
+        if (activePointers.size === 1) {
+          this.pointerStart = { x: e.clientX, y: e.clientY };
+          this.hasDragged = false;
+          if (e.button === 2 || (e.button === 0 && e.shiftKey)) {
+            this.isSpinning = true;
+          } else if (e.button === 0 || e.pointerType === 'touch') {
+            this.isPanning = true;
+          }
+        }
       });
 
       el.addEventListener('pointermove', (e) => {
+        if (activePointers.has(e.pointerId)) {
+          activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        }
+
+        // 2-Finger Multi-Touch: Pinch to zoom + Twist to spin + 2-finger pan!
+        if (activePointers.size === 2) {
+          const m = getTwoPointerMetrics();
+          if (prevPinchDist > 8 && m.dist > 8) {
+            const scaleRatio = prevPinchDist / m.dist;
+            this.goalDistance = Math.max(22, Math.min(198, this.goalDistance * scaleRatio));
+          }
+          let dAngle = m.angle - prevPinchAngle;
+          if (dAngle > Math.PI) dAngle -= Math.PI * 2;
+          if (dAngle < -Math.PI) dAngle += Math.PI * 2;
+          this.goalAzimuth -= dAngle;
+
+          // Subtle 2-finger midpoint pan
+          const mdx = m.midX - prevMid.x;
+          const mdy = m.midY - prevMid.y;
+          const panSpeed = this.distance * 0.00145;
+          const sinA = Math.sin(this.azimuth);
+          const cosA = Math.cos(this.azimuth);
+          this.goalTarget.x = Math.max(-114, Math.min(114, this.goalTarget.x - (mdx * cosA + mdy * sinA) * panSpeed));
+          this.goalTarget.z = Math.max(-74, Math.min(74, this.goalTarget.z - (-mdx * sinA + mdy * cosA) * panSpeed));
+
+          prevPinchDist = m.dist;
+          prevPinchAngle = m.angle;
+          prevMid = { x: m.midX, y: m.midY };
+          return;
+        }
+
         const dx = e.clientX - this.pointerStart.x;
         const dy = e.clientY - this.pointerStart.y;
 
@@ -1902,7 +1968,7 @@ window.BaroviaDiorama3D = (() => {
         }
 
         if (this.isPanning) {
-          if (Math.hypot(dx, dy) > 4) this.hasDragged = true;
+          if (Math.hypot(dx, dy) > 5) this.hasDragged = true;
           const panSpeed = this.distance * 0.00145;
           const sinA = Math.sin(this.azimuth);
           const cosA = Math.cos(this.azimuth);
@@ -1914,19 +1980,35 @@ window.BaroviaDiorama3D = (() => {
           return;
         }
 
-        this._handleHover(e.clientX, e.clientY);
-      });
-
-      el.addEventListener('pointerup', (e) => {
-        const wasDragging = this.hasDragged;
-        this.isPanning = false;
-        this.isSpinning = false;
-        try { el.releasePointerCapture(e.pointerId); } catch (_) {}
-
-        if (!wasDragging && e.button === 0) {
-          this._handleClick(e.clientX, e.clientY);
+        if (e.pointerType !== 'touch') {
+          this._handleHover(e.clientX, e.clientY);
         }
       });
+
+      const endPointer = (e) => {
+        const wasSingleTap = activePointers.size === 1 && !this.hasDragged;
+        activePointers.delete(e.pointerId);
+        try { el.releasePointerCapture(e.pointerId); } catch (_) {}
+
+        if (activePointers.size === 1) {
+          // Transition smoothly back to 1-finger pan if user lifts 1 of 2 fingers
+          const remaining = Array.from(activePointers.values())[0];
+          this.pointerStart = { x: remaining.x, y: remaining.y };
+          this.isPanning = true;
+          this.isSpinning = false;
+          return;
+        }
+
+        this.isPanning = false;
+        this.isSpinning = false;
+
+        if (wasSingleTap && (e.button === 0 || e.pointerType === 'touch')) {
+          this._handleClick(e.clientX, e.clientY);
+        }
+      };
+
+      el.addEventListener('pointerup', endPointer);
+      el.addEventListener('pointercancel', endPointer);
     }
 
     _raycastInteractive(clientX, clientY) {
