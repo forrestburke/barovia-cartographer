@@ -1210,13 +1210,13 @@ window.BaroviaDiorama3D = (() => {
     }
 
     _buildLighting() {
-      // Spooky cold Barovian moonlight + moody low-angle directional shadow key
-      this.hemiLight = new THREE.HemisphereLight(0x889eb8, 0x261d17, 0.58);
+      // Realistic nocturnal Barovian moonlight: cool silver-blue key light, deep indigo shadows, warm hearth contrast
+      this.hemiLight = new THREE.HemisphereLight(0x6e8cb8, 0x161926, 0.44);
       this.scene.add(this.hemiLight);
 
-      this.keyLight = new THREE.DirectionalLight(0xedd6b4, 1.38);
-      // Dramatic raking light angle (like the reference relief map) to cast crisp alpine ridge shadows!
-      this.keyLight.position.set(105, 62, 48);
+      this.keyLight = new THREE.DirectionalLight(0xbcd4f2, 1.32);
+      // Dramatic low-angle raking moonlight casting long crisp nocturnal shadows across ridges & spires
+      this.keyLight.position.set(112, 66, 44);
       this.keyLight.castShadow = true;
       this.keyLight.shadow.mapSize.width = 2048;
       this.keyLight.shadow.mapSize.height = 2048;
@@ -1229,20 +1229,25 @@ window.BaroviaDiorama3D = (() => {
       this.keyLight.shadow.bias = -0.0005;
       this.scene.add(this.keyLight);
 
-      // Eerie cold blue moonlight rim from the north
-      this.rimLight = new THREE.DirectionalLight(0x52749e, 0.68);
-      this.rimLight.position.set(-90, 55, -80);
+      // Subtle cool lunar rim backlight silhouetting Castle Ravenloft & mountain ridges
+      this.rimLight = new THREE.DirectionalLight(0x4b74ad, 0.78);
+      this.rimLight.position.set(-95, 58, -82);
       this.scene.add(this.rimLight);
+
+      // Soft silvery moonlight pool illuminating the valley center & lakes
+      this.moonSpot = new THREE.PointLight(0xa8c8f0, 0.65, 210);
+      this.moonSpot.position.set(18, 62, -14);
+      this.scene.add(this.moonSpot);
 
       // Distant thunderstorm lightning flash light (active only in 'storm' mood)
       this.lightningLight = new THREE.DirectionalLight(0xd8e8ff, 0);
       this.lightningLight.position.set(45, 110, -30);
       this.scene.add(this.lightningLight);
 
-      // Warm off-frame flickering tallow study candlelights casting cozy glow onto the mahogany plinth
-      this.studyCandleL = new THREE.PointLight(0xffa952, 0.85, 145);
+      // Subtle warm off-frame tallow study candlelights for gothic chiaroscuro on the mahogany plinth
+      this.studyCandleL = new THREE.PointLight(0xffa44a, 0.72, 135);
       this.studyCandleL.position.set(-128, 18, 86);
-      this.studyCandleR = new THREE.PointLight(0xff9c44, 0.72, 145);
+      this.studyCandleR = new THREE.PointLight(0xff963c, 0.62, 135);
       this.studyCandleR.position.set(130, 16, 84);
       this.scene.add(this.studyCandleL, this.studyCandleR);
     }
@@ -1251,39 +1256,46 @@ window.BaroviaDiorama3D = (() => {
       this.weatherMood = mood || 'moonlit';
       const moods = {
         moonlit: {
-          bg: 0x0c0b0f, fog: 0x0e0d12, fogDensity: 0.0034,
-          hemiSky: 0x889eb8, hemiGround: 0x261d17, hemiInt: 0.58,
-          keyCol: 0xedd6b4, keyInt: 1.38, rimCol: 0x52749e, rimInt: 0.68
+          bg: 0x070910, fog: 0x0a0d16, fogDensity: 0.0036,
+          hemiSky: 0x6e8cb8, hemiGround: 0x161926, hemiInt: 0.44,
+          keyCol: 0xbcd4f2, keyInt: 1.32, rimCol: 0x4b74ad, rimInt: 0.78,
+          moonSpotInt: 0.65
         },
         dusk: {
           bg: 0x1a1310, fog: 0x1e1612, fogDensity: 0.0031,
           hemiSky: 0xd49c74, hemiGround: 0x332218, hemiInt: 0.66,
-          keyCol: 0xffc082, keyInt: 1.38, rimCol: 0x7c5c6e, rimInt: 0.55
+          keyCol: 0xffc082, keyInt: 1.38, rimCol: 0x7c5c6e, rimInt: 0.55,
+          moonSpotInt: 0.0
         },
         heavyfog: {
           bg: 0x191d24, fog: 0x222832, fogDensity: 0.0082,
           hemiSky: 0x8b95a6, hemiGround: 0x2a2e36, hemiInt: 0.68,
-          keyCol: 0xbcc4d0, keyInt: 0.82, rimCol: 0x6c7a8e, rimInt: 0.55
+          keyCol: 0xbcc4d0, keyInt: 0.82, rimCol: 0x6c7a8e, rimInt: 0.55,
+          moonSpotInt: 0.25
         },
         rain: {
           bg: 0x0b0e14, fog: 0x10151e, fogDensity: 0.0046,
           hemiSky: 0x6a7d96, hemiGround: 0x1c2028, hemiInt: 0.52,
-          keyCol: 0xb8c8dc, keyInt: 0.96, rimCol: 0x4b688a, rimInt: 0.64
+          keyCol: 0xb8c8dc, keyInt: 0.96, rimCol: 0x4b688a, rimInt: 0.64,
+          moonSpotInt: 0.2
         },
         storm: {
           bg: 0x06080d, fog: 0x090c14, fogDensity: 0.0052,
           hemiSky: 0x4c5e78, hemiGround: 0x14171e, hemiInt: 0.42,
-          keyCol: 0x9cb2cf, keyInt: 0.88, rimCol: 0x3e5c82, rimInt: 0.82
+          keyCol: 0x9cb2cf, keyInt: 0.88, rimCol: 0x3e5c82, rimInt: 0.82,
+          moonSpotInt: 0.1
         },
         snow: {
           bg: 0x12161f, fog: 0x181e2a, fogDensity: 0.0048,
           hemiSky: 0xb4c4dc, hemiGround: 0x2c323d, hemiInt: 0.72,
-          keyCol: 0xdce6f5, keyInt: 1.15, rimCol: 0x7b98be, rimInt: 0.74
+          keyCol: 0xdce6f5, keyInt: 1.15, rimCol: 0x7b98be, rimInt: 0.74,
+          moonSpotInt: 0.45
         },
         bloodmoon: {
           bg: 0x140709, fog: 0x1a090c, fogDensity: 0.0038,
           hemiSky: 0xb84a4a, hemiGround: 0x241010, hemiInt: 0.54,
-          keyCol: 0xff9284, keyInt: 1.24, rimCol: 0xa82626, rimInt: 0.85
+          keyCol: 0xff9284, keyInt: 1.24, rimCol: 0xa82626, rimInt: 0.85,
+          moonSpotInt: 0.0
         }
       };
       const m = moods[this.weatherMood] || moods.moonlit;
@@ -1297,6 +1309,9 @@ window.BaroviaDiorama3D = (() => {
       this.keyLight.intensity = m.keyInt;
       this.rimLight.color.setHex(m.rimCol);
       this.rimLight.intensity = m.rimInt;
+      if (this.moonSpot) {
+        this.moonSpot.intensity = m.moonSpotInt ?? 0.3;
+      }
       if (this.weatherMood !== 'storm') {
         this.lightningLight.intensity = 0;
       }
@@ -2348,16 +2363,16 @@ window.BaroviaDiorama3D = (() => {
         this.locationsGroup.add(mesh);
         this.locationEntries.push({ loc, pos: new THREE.Vector3(w.x, h + 3.6, w.z), isUnlocked });
 
-        // Warm subtle hearthlight / lantern glow pool under major settlements & Castle Ravenloft
+        // Warm hearthlight / lantern glow pool under major settlements & Castle Ravenloft (pops against cool moonlight!)
         if (loc.type === 'town' || loc.type === 'village' || loc.type === 'camp' || loc.type === 'castle') {
           const glowCol = loc.type === 'castle' ? 0xb52b24 : 0xffaa4c;
-          const glowRad = loc.type === 'town' ? 3.8 : 2.9;
+          const glowRad = loc.type === 'town' ? 4.2 : 3.2;
           const halo = new THREE.Mesh(
             new THREE.CircleGeometry(glowRad, 20),
             new THREE.MeshBasicMaterial({
               color: glowCol,
               transparent: true,
-              opacity: loc.type === 'castle' ? 0.18 : 0.16,
+              opacity: loc.type === 'castle' ? 0.22 : 0.24,
               blending: THREE.AdditiveBlending,
               depthWrite: false
             })
