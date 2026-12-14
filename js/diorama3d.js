@@ -1539,7 +1539,7 @@ window.BaroviaDiorama3D = (() => {
 
     // Composite parchment base + Indiana Jones dashed red trail + seamless terrain-baked Fog of War!
     // (Zero 3D fog-plane clipping seams on mountains, cliffs, or forests!)
-    _paintMapAndFog(trailPoints, revealZones, storyEvents, isDmMode, dmFogOpacity) {
+    _paintMapAndFog(trailPoints, revealZones, storyEvents, isDmMode, dmFogOpacity, rumoredLocationIds) {
       const ctx = this.liveMapCtx;
       ctx.clearRect(0, 0, 1600, 1050);
       ctx.drawImage(this.baseMapCanvas, 0, 0);
@@ -1608,6 +1608,14 @@ window.BaroviaDiorama3D = (() => {
           for (let s = 0; s <= steps; s++) {
             const t = s / steps;
             punch(ax + (bx - ax) * t, ay + (by - ay) * t, 98, 88, 0);
+          }
+        }
+      }
+      // Small localized mist clearing ONLY around each "Directions Given" landmark (no road clearing!)
+      if (rumoredLocationIds && rumoredLocationIds.size > 0) {
+        for (const loc of this.data.LOCATIONS) {
+          if (rumoredLocationIds.has(loc.id)) {
+            punch(loc.x, loc.y, 72, 62, 0);
           }
         }
       }
@@ -2148,7 +2156,7 @@ window.BaroviaDiorama3D = (() => {
       }
 
       // 1. Paint crisp Indiana Jones dashed red line + seamless terrain-baked Fog of War!
-      this._paintMapAndFog(trailPoints, revealZones, storyEvents, isDmMode, dmFogOpacity);
+      this._paintMapAndFog(trailPoints, revealZones, storyEvents, isDmMode, dmFogOpacity, rumoredLocationIds);
 
       // 2. Softly tint shrouded forests into misty silhouettes & hide unvisited lakes
       this._updateShroudedForests(revealZones, storyEvents, trailPoints, isDmMode);
@@ -2163,6 +2171,14 @@ window.BaroviaDiorama3D = (() => {
         if (!cleared && storyEvents) {
           for (const ev of storyEvents) {
             if (Math.hypot(puff.mx - ev.x, puff.my - ev.y) < 130) {
+              cleared = true;
+              break;
+            }
+          }
+        }
+        if (!cleared && rumoredLocationIds && rumoredLocationIds.size > 0) {
+          for (const loc of this.data.LOCATIONS) {
+            if (rumoredLocationIds.has(loc.id) && Math.hypot(puff.mx - loc.x, puff.my - loc.y) < 85) {
               cleared = true;
               break;
             }
@@ -2225,41 +2241,39 @@ window.BaroviaDiorama3D = (() => {
         }
       }
 
-      // 3b. Rebuild 3D "Directions Given" (Rumored / Unvisited) Destination Markers above the Mists!
-      //     Lets players see where a destination lies & measure distance with the Ruler WITHOUT clearing the road fog!
-      disposeGroupChildren(this.rumoredGroup);
+      // 3b. Rebuild 3D "Directions Given" (Rumored / Unvisited) Landmarks!
+      //     Shows the actual 3D gothic landmark model in a localized mist pocket (without clearing the road/path!)
+      disposeGroupChildren(this.rumoredGroup, true);
       this.rumoredEntries = [];
-      const brassMat = new THREE.MeshStandardMaterial({ color: 0xd4a656, metalness: 0.72, roughness: 0.3 });
       const glowRingMat = new THREE.MeshBasicMaterial({
         color: 0xe6be70,
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.72
+        opacity: 0.55
       });
       for (const loc of this.data.LOCATIONS) {
-        if (unlockedLocationIds.has(loc.id)) continue; // Already visited -> full 3D landmark takes over!
+        if (unlockedLocationIds.has(loc.id)) continue; // Already visited -> full landmark in locationsGroup!
         if (!rumoredLocationIds || !rumoredLocationIds.has(loc.id)) continue;
 
-        const rg = new THREE.Group();
-        const ring = new THREE.Mesh(new THREE.RingGeometry(1.4, 1.85, 24), glowRingMat);
+        const rg = window.GothicAssets
+          ? window.GothicAssets.buildLandmarkModel(loc)
+          : buildLandmarkDiorama(loc);
+        const ring = new THREE.Mesh(new THREE.RingGeometry(2.4, 2.7, 28), glowRingMat);
         ring.rotation.x = -Math.PI / 2;
-        ring.position.y = 0.25;
-        const spire = new THREE.Mesh(new THREE.OctahedronGeometry(0.65, 0), brassMat);
-        spire.position.y = 2.4;
-        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.04, 2.2, 6), brassMat);
-        stem.position.y = 1.1;
-        rg.add(ring, stem, spire);
+        ring.position.y = 0.22;
+        rg.add(ring);
 
         const w = mapToWorld(loc.x, loc.y);
         const h = sampleElevation(loc.x, loc.y);
-        rg.position.set(w.x, h + 0.1, w.z);
+        rg.position.set(w.x, h - 0.08, w.z);
         rg.userData.rumoredLocation = loc;
         this.rumoredGroup.add(rg);
-        this.rumoredEntries.push({ loc, pos: new THREE.Vector3(w.x, h + 4.1, w.z) });
-        this.animatedUpdaters.push((t) => {
-          spire.rotation.y = t * 0.9;
-          spire.position.y = 2.4 + Math.sin(t * 2.0) * 0.22;
-        });
+        this.rumoredEntries.push({ loc, pos: new THREE.Vector3(w.x, h + 3.8, w.z) });
+
+        if (rg.userData.windmillHub) {
+          const hub = rg.userData.windmillHub;
+          this.animatedUpdaters.push((t) => { hub.rotation.z = -t * 0.95; });
+        }
       }
 
       // 4. Rebuild Lifelike Animated Story Vignettes
