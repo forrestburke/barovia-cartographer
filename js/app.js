@@ -440,6 +440,9 @@
     if (!diorama) return;
     const labels = diorama.getProjectedLabels();
     const seen = new Set();
+    const placedBoxes = []; // [{ x1, y1, x2, y2 }] for zero-overlap decluttering
+
+    const overlaps = (bx) => placedBoxes.some((o) => !(bx.x2 < o.x1 || bx.x1 > o.x2 || bx.y2 < o.y1 || bx.y1 > o.y2));
 
     for (const item of labels) {
       const key = `${item.kind}:${item.id}`;
@@ -453,7 +456,13 @@
           : item.kind === 'pin'
             ? 'proj-label proj-label-pin'
             : `proj-label proj-label-location ${item.isUnlocked === false ? 'is-dm-hidden' : ''}`;
-        el.textContent = item.title;
+
+        if (item.kind === 'story') {
+          el.innerHTML = `<span class="story-crest-dot">✦</span><span class="story-label-text">${item.title}</span>`;
+        } else {
+          el.textContent = item.title;
+        }
+
         el.addEventListener('click', (e) => {
           e.stopPropagation();
           if (item.kind === 'story') {
@@ -477,14 +486,43 @@
         labelPool.set(key, el);
       }
 
-      // Hide labels that go off-screen
-      if (item.x < -60 || item.x > window.innerWidth + 60 || item.y < -30 || item.y > window.innerHeight + 30) {
+      // Hide labels that go off-screen or collide with top/bottom HUD bars
+      if (item.x < 16 || item.x > window.innerWidth - 16 || item.y < 68 || item.y > window.innerHeight - 108) {
         el.style.display = 'none';
-      } else {
-        el.style.display = 'block';
-        el.style.left = `${item.x.toFixed(1)}px`;
-        el.style.top = `${item.y.toFixed(1)}px`;
+        continue;
       }
+
+      // Estimate bounding box and gracefully nudge or compact if colliding with another label!
+      const estW = Math.min(210, item.title.length * 6.4 + 26);
+      const estH = 22;
+      let y = item.y;
+      let box = { x1: item.x - estW / 2, y1: y - estH, x2: item.x + estW / 2, y2: y };
+
+      if (overlaps(box)) {
+        // Try nudging slightly up or down first
+        const upBox = { x1: box.x1, y1: box.y1 - 22, x2: box.x2, y2: box.y2 - 22 };
+        const downBox = { x1: box.x1, y1: box.y1 + 22, x2: box.x2, y2: box.y2 + 22 };
+        if (!overlaps(upBox)) {
+          y -= 22;
+          box = upBox;
+          el.classList.remove('is-compact');
+        } else if (!overlaps(downBox)) {
+          y += 22;
+          box = downBox;
+          el.classList.remove('is-compact');
+        } else if (item.kind === 'story') {
+          // Collapse crowded story pill to a sleek glowing ✦ crest that expands on hover!
+          el.classList.add('is-compact');
+          box = { x1: item.x - 13, y1: y - 20, x2: item.x + 13, y2: y };
+        }
+      } else {
+        el.classList.remove('is-compact');
+      }
+
+      placedBoxes.push(box);
+      el.style.display = item.kind === 'story' ? 'inline-flex' : 'block';
+      el.style.left = `${item.x.toFixed(1)}px`;
+      el.style.top = `${y.toFixed(1)}px`;
     }
 
     for (const [key, el] of labelPool.entries()) {

@@ -1284,7 +1284,6 @@ window.BaroviaDiorama3D = (() => {
       this.rimLight.intensity = m.rimInt;
       if (this.fogBlanketMat) {
         this.fogBlanketMat.color.setHex(m.mistCol);
-        this.fogBlanketMat.emissive.setHex(m.mistEmissive);
       }
       if (this.weatherMood !== 'storm') {
         this.lightningLight.intensity = 0;
@@ -1319,14 +1318,52 @@ window.BaroviaDiorama3D = (() => {
       geo.rotateX(-Math.PI / 2);
 
       const pos = geo.attributes.position;
+      const heights = new Float32Array(pos.count);
       for (let i = 0; i < pos.count; i++) {
         const wx = pos.getX(i);
         const wz = pos.getZ(i);
         const mx = (wx / WORLD_W + 0.5) * 1600;
         const my = (wz / WORLD_D + 0.5) * 1050;
-        pos.setY(i, sampleElevation(mx, my));
+        const h = sampleElevation(mx, my);
+        heights[i] = h;
+        pos.setY(i, h);
       }
       geo.computeVertexNormals();
+
+      // Slope-aware painterly gothic terrain vertex colors (rocky slate cliffs, mossy valleys, alpine frost!)
+      const normals = geo.attributes.normal;
+      const colors = new Float32Array(pos.count * 3);
+      const colValley = new THREE.Color(0xcfc4aa);  // warm aged meadow parchment
+      const colLowMoss = new THREE.Color(0x9ca488); // subtle mossy valley floor
+      const colCliff = new THREE.Color(0x50535c);   // dramatic dark-slate cliff rock (Pillarstone & gorges)
+      const colHigh = new THREE.Color(0x969aa4);    // cold alpine rock
+      const colSnow = new THREE.Color(0xd2d7e0);    // frosted high peaks
+      const tmpCol = new THREE.Color();
+
+      for (let i = 0; i < pos.count; i++) {
+        const h = heights[i];
+        const ny = normals.getY(i); // 1.0 = flat, < 0.85 = steep cliff
+        const slope = Math.max(0, Math.min(1, (0.96 - ny) / 0.24));
+
+        // Base elevation tint: mossy valley -> warm highland -> cold alpine -> frosted peaks
+        if (h < 2.2) {
+          tmpCol.copy(colLowMoss).lerp(colValley, Math.min(1, h / 2.2));
+        } else if (h < 8.5) {
+          tmpCol.copy(colValley).lerp(colHigh, (h - 2.2) / 6.3);
+        } else {
+          tmpCol.copy(colHigh).lerp(colSnow, Math.min(1, (h - 8.5) / 6.5));
+        }
+
+        // Blend dark weathered slate rock onto steep cliff faces (especially Pillarstone of Ravenloft!)
+        if (slope > 0.04) {
+          tmpCol.lerp(colCliff, Math.min(0.88, slope * 1.15));
+        }
+
+        colors[i * 3] = tmpCol.r;
+        colors[i * 3 + 1] = tmpCol.g;
+        colors[i * 3 + 2] = tmpCol.b;
+      }
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
       // Base parchment canvas + live composite canvas (so we can draw the flat Indiana Jones dashed red trail!)
       this.baseMapCanvas = createBaseMapCanvas(this.data);
@@ -1342,8 +1379,9 @@ window.BaroviaDiorama3D = (() => {
       const paperBump = createPaperBumpTexture();
       const terrainMat = new THREE.MeshStandardMaterial({
         map: this.liveMapTex,
+        vertexColors: true,
         bumpMap: paperBump,
-        bumpScale: 0.28,
+        bumpScale: 0.34,
         roughness: 0.92,
         metalness: 0.02
       });
@@ -1352,6 +1390,9 @@ window.BaroviaDiorama3D = (() => {
       this.terrainMesh.receiveShadow = true;
       this.terrainMesh.castShadow = true;
       this.scene.add(this.terrainMesh);
+
+      // Scatter instanced jagged dark-slate cliff boulders along Pillarstone, Tser Gorge & alpine ridges!
+      this._buildCliffBoulders();
 
       // Dark carved walnut diorama table frame underneath
       const plinth = new THREE.Mesh(
@@ -1412,7 +1453,7 @@ window.BaroviaDiorama3D = (() => {
       nameplate.position.set(0, -3.6, hd + 0.2);
       this.scene.add(nameplate);
 
-      // Animated shimmering moonlit water surfaces for Barovia's 4 lakes
+      // Flush, accurately aligned moonlit water shimmer for Barovia's 4 lakes (no floating dark ovals!)
       const ripCanvas = document.createElement('canvas');
       ripCanvas.width = 128;
       ripCanvas.height = 128;
@@ -1435,19 +1476,22 @@ window.BaroviaDiorama3D = (() => {
       this.waterBumpTex.repeat.set(4, 3);
 
       const waterMat = new THREE.MeshStandardMaterial({
-        color: 0x1d3646,
+        color: 0x366075,
+        emissive: 0x0e222e,
+        emissiveIntensity: 0.35,
         bumpMap: this.waterBumpTex,
-        bumpScale: 0.14,
-        roughness: 0.14,
-        metalness: 0.64,
+        bumpScale: 0.12,
+        roughness: 0.16,
+        metalness: 0.42,
         transparent: true,
-        opacity: 0.85
+        opacity: 0.55,
+        depthWrite: false
       });
       const lakeSpecs = [
-        { mx: 705, my: 318, rx: 16.5, rz: 8.6 }, // Lake Zarovich
-        { mx: 355, my: 428, rx: 10.8, rz: 6.4 }, // Lake Baratok
-        { mx: 560, my: 632, rx: 7.4, rz: 4.8 },  // Luna Lake
-        { mx: 1126, my: 575, rx: 5.5, rz: 4.2 }  // Tser Pool
+        { mx: 705, my: 318, rx: 14.5, rz: 7.4 }, // Lake Zarovich
+        { mx: 355, my: 428, rx: 9.6, rz: 5.5 },  // Lake Baratok
+        { mx: 560, my: 632, rx: 6.4, rz: 4.1 },  // Luna Lake
+        { mx: 1126, my: 580, rx: 4.6, rz: 3.1 }  // Tser Pool (seated cleanly inside painted pool!)
       ];
       for (const lk of lakeSpecs) {
         const w = mapToWorld(lk.mx, lk.my);
@@ -1455,10 +1499,64 @@ window.BaroviaDiorama3D = (() => {
         const disc = new THREE.Mesh(new THREE.CircleGeometry(1, 28), waterMat);
         disc.rotation.x = -Math.PI / 2;
         disc.scale.set(lk.rx, lk.rz, 1);
-        disc.position.set(w.x, h + 0.18, w.z);
-        disc.receiveShadow = true;
+        disc.position.set(w.x, h + 0.08, w.z);
         this.scene.add(disc);
       }
+    }
+
+    // GPU-instanced jagged dark-slate cliff boulders around Pillarstone, Tser Gorge & steep mountain ridges
+    _buildCliffBoulders() {
+      const rocks = [];
+      let seed = 7731;
+      const rand = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+
+      const zones = [
+        { cx: 1058, cy: 452, rx: 68, ry: 58, n: 58 }, // Pillarstone of Ravenloft crag!
+        { cx: 1055, cy: 525, rx: 45, ry: 38, n: 26 }, // Tser Falls rocky gorge
+        { cx: 882, cy: 462, rx: 52, ry: 42, n: 22 },  // Old Bonegrinder bluff
+        { cx: 680, cy: 140, rx: 190, ry: 65, n: 45 }, // Mount Baratok cliffs
+        { cx: 880, cy: 760, rx: 210, ry: 120, n: 65 },// Mount Ghakis alpine spine
+        { cx: 290, cy: 765, rx: 75, ry: 55, n: 26 },  // Yester Hill boulders
+        { cx: 185, cy: 398, rx: 55, ry: 48, n: 22 }   // Krezk / Abbey cliffs
+      ];
+
+      for (const z of zones) {
+        for (let i = 0; i < z.n; i++) {
+          const a = rand() * Math.PI * 2;
+          const r = 0.25 + Math.sqrt(rand()) * 0.75;
+          const mx = z.cx + Math.cos(a) * z.rx * r;
+          const my = z.cy + Math.sin(a) * z.ry * r;
+          const h = sampleElevation(mx, my);
+          if (h < 1.3) continue;
+          // Avoid placing right on Castle Ravenloft's exact footprint
+          if (Math.hypot(mx - 1058, my - 452) < 22) continue;
+          rocks.push({
+            mx, my, h,
+            sx: 0.45 + rand() * 0.95,
+            sy: 0.35 + rand() * 0.85,
+            sz: 0.45 + rand() * 0.9,
+            rot: rand() * Math.PI * 2
+          });
+        }
+      }
+
+      const rockGeo = new THREE.DodecahedronGeometry(1.0, 0);
+      const rockMat = new THREE.MeshStandardMaterial({ color: 0x4b4c54, roughness: 0.94, flatShading: true });
+      const inst = new THREE.InstancedMesh(rockGeo, rockMat, rocks.length);
+      inst.castShadow = true;
+      inst.receiveShadow = true;
+
+      const dummy = new THREE.Object3D();
+      rocks.forEach((rk, i) => {
+        const w = mapToWorld(rk.mx, rk.my);
+        dummy.position.set(w.x, rk.h - 0.15, w.z);
+        dummy.scale.set(rk.sx, rk.sy, rk.sz);
+        dummy.rotation.set(rk.rot * 0.3, rk.rot, rk.rot * 0.2);
+        dummy.updateMatrix();
+        inst.setMatrixAt(i, dummy.matrix);
+      });
+      inst.instanceMatrix.needsUpdate = true;
+      this.scene.add(inst);
     }
 
     // Paint the clean flat Indiana Jones dashed crimson expedition line directly onto the parchment map!
@@ -1617,14 +1715,37 @@ window.BaroviaDiorama3D = (() => {
       this.fogCtx = this.fogCanvas.getContext('2d');
       this.fogAlphaTex = new THREE.CanvasTexture(this.fogCanvas);
 
-      this.fogBlanketMat = new THREE.MeshStandardMaterial({
-        color: 0xaeb5bd,
-        emissive: 0x1b2029,
-        emissiveIntensity: 0.48,
-        roughness: 0.96,
-        metalness: 0.0,
+      // Ethereal marbled swirling cloud texture for the Fog Blanket (no more smooth grey snowdrift look!)
+      const cloudTexCanvas = document.createElement('canvas');
+      cloudTexCanvas.width = 256;
+      cloudTexCanvas.height = 256;
+      const cctx = cloudTexCanvas.getContext('2d');
+      cctx.fillStyle = '#8b94a2';
+      cctx.fillRect(0, 0, 256, 256);
+      for (let i = 0; i < 95; i++) {
+        const cx = Math.random() * 256;
+        const cy = Math.random() * 256;
+        const rad = 24 + Math.random() * 52;
+        const g = cctx.createRadialGradient(cx, cy, 4, cx, cy, rad);
+        const bright = i % 3 === 0 ? 'rgba(218, 224, 232, 0.34)' : (i % 3 === 1 ? 'rgba(130, 142, 160, 0.3)' : 'rgba(66, 74, 92, 0.28)');
+        g.addColorStop(0, bright);
+        g.addColorStop(1, 'rgba(120, 130, 146, 0)');
+        cctx.fillStyle = g;
+        cctx.beginPath();
+        cctx.arc(cx, cy, rad, 0, Math.PI * 2);
+        cctx.fill();
+      }
+      this.fogCloudMap = new THREE.CanvasTexture(cloudTexCanvas);
+      this.fogCloudMap.wrapS = THREE.RepeatWrapping;
+      this.fogCloudMap.wrapT = THREE.RepeatWrapping;
+      this.fogCloudMap.repeat.set(4.5, 3);
+
+      // Unlit ethereal mist material so it looks like luminous drifting gothic fog rather than shaded snow!
+      this.fogBlanketMat = new THREE.MeshBasicMaterial({
+        color: 0xbac3cf,
+        map: this.fogCloudMap,
         transparent: true,
-        opacity: 0.99,
+        opacity: 0.96,
         alphaMap: this.fogAlphaTex,
         depthWrite: false
       });
@@ -2083,6 +2204,25 @@ window.BaroviaDiorama3D = (() => {
         this.locationsGroup.add(mesh);
         this.locationEntries.push({ loc, pos: new THREE.Vector3(w.x, h + 3.6, w.z), isUnlocked });
 
+        // Warm subtle hearthlight / lantern glow pool under major settlements & Castle Ravenloft
+        if (loc.type === 'town' || loc.type === 'village' || loc.type === 'camp' || loc.type === 'castle') {
+          const glowCol = loc.type === 'castle' ? 0xb52b24 : 0xffaa4c;
+          const glowRad = loc.type === 'town' ? 3.8 : 2.9;
+          const halo = new THREE.Mesh(
+            new THREE.CircleGeometry(glowRad, 20),
+            new THREE.MeshBasicMaterial({
+              color: glowCol,
+              transparent: true,
+              opacity: loc.type === 'castle' ? 0.18 : 0.16,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false
+            })
+          );
+          halo.rotation.x = -Math.PI / 2;
+          halo.position.y = 0.22;
+          mesh.add(halo);
+        }
+
         // Animate attached windmill sails directly on Old Bonegrinder tower
         if (mesh.userData.windmillHub) {
           const hub = mesh.userData.windmillHub;
@@ -2199,6 +2339,12 @@ window.BaroviaDiorama3D = (() => {
             puff.sprite.position.x = puff.baseX + Math.sin(t * spd + puff.phase) * amp;
             puff.sprite.position.y = puff.baseY + Math.cos(t * (spd * 1.2) + puff.phase) * 0.4;
           }
+        }
+
+        // Slowly drift the marbled cloud texture across the opaque Fog of War blanket!
+        if (this.fogCloudMap) {
+          this.fogCloudMap.offset.x = (t * 0.008) % 1;
+          this.fogCloudMap.offset.y = (t * 0.004) % 1;
         }
 
         // Animate shimmering moonlit lake water ripples

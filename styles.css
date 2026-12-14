@@ -118,22 +118,48 @@ html, body {
 }
 
 .proj-label-story {
-  background: rgba(24, 16, 12, 0.82);
-  border: 1px solid rgba(212, 166, 86, 0.65);
+  background: rgba(20, 14, 11, 0.78);
+  border: 1px solid rgba(212, 166, 86, 0.58);
   color: var(--parchment);
   font-family: var(--font-display);
-  font-size: 10.5px;
+  font-size: 9.5px;
   font-weight: 600;
   letter-spacing: 0.04em;
-  padding: 3px 9px;
+  padding: 2px 8px;
   border-radius: 999px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.52);
   backdrop-filter: blur(4px);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.proj-label-story .story-crest-dot {
+  color: var(--gold);
+  font-size: 9px;
+}
+
+.proj-label-story.is-compact {
+  padding: 2px 6px;
+}
+
+.proj-label-story.is-compact .story-label-text {
+  display: none;
+}
+
+.proj-label-story.is-compact:hover {
+  padding: 2px 9px;
+  z-index: 20;
+}
+
+.proj-label-story.is-compact:hover .story-label-text {
+  display: inline;
 }
 
 .proj-label-story:hover {
   border-color: #f4cc7c;
   transform: translate(-50%, -112%) scale(1.04);
+  z-index: 20;
 }
 
 .proj-label-location {
