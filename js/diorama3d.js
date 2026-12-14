@@ -398,7 +398,7 @@ window.BaroviaDiorama3D = (() => {
     return tex;
   }
 
-  // Multi-variant organic smoky mist wisp textures (moody translucent gothic fog, never snow-white!)
+  // Multi-variant lighter ethereal moonlit mist cloud textures
   function createMistCloudTextures() {
     const variants = [];
     for (let v = 0; v < 3; v++) {
@@ -407,19 +407,19 @@ window.BaroviaDiorama3D = (() => {
       c.height = 128;
       const ctx = c.getContext('2d');
       const puffs = [
-        [80, 68, 46, 32, 0.52],
-        [50, 64, 36, 24, 0.44],
-        [110, 66, 38, 26, 0.44],
-        [68, 48 + v * 4, 34, 22, 0.38],
-        [96, 52 - v * 3, 32, 20, 0.36],
-        [78, 82, 40, 18, 0.32]
+        [80, 68, 46, 32, 0.68],
+        [50, 64, 36, 24, 0.58],
+        [110, 66, 38, 26, 0.58],
+        [68, 48 + v * 4, 34, 22, 0.52],
+        [96, 52 - v * 3, 32, 20, 0.48],
+        [78, 82, 40, 18, 0.42]
       ];
       for (const [px, py, rx, ry, alpha] of puffs) {
         const g = ctx.createRadialGradient(px, py - 4, 4, px, py, rx);
-        g.addColorStop(0, `rgba(128, 140, 158, ${alpha})`);
-        g.addColorStop(0.5, `rgba(74, 84, 102, ${alpha * 0.65})`);
-        g.addColorStop(0.84, `rgba(38, 44, 58, ${alpha * 0.25})`);
-        g.addColorStop(1, 'rgba(20, 24, 34, 0)');
+        g.addColorStop(0, `rgba(226, 228, 232, ${alpha})`);
+        g.addColorStop(0.5, `rgba(188, 194, 204, ${alpha * 0.68})`);
+        g.addColorStop(0.84, `rgba(146, 154, 168, ${alpha * 0.24})`);
+        g.addColorStop(1, 'rgba(120, 130, 145, 0)');
         ctx.save();
         ctx.translate(px, py);
         ctx.scale(1, ry / rx);
@@ -1250,25 +1250,25 @@ window.BaroviaDiorama3D = (() => {
           bg: 0x0c0b0f, fog: 0x0e0d12, fogDensity: 0.0034,
           hemiSky: 0x889eb8, hemiGround: 0x261d17, hemiInt: 0.58,
           keyCol: 0xedd6b4, keyInt: 1.38, rimCol: 0x52749e, rimInt: 0.68,
-          mistCol: 0x7b889c
+          mistCol: 0xd0d6de
         },
         dusk: {
           bg: 0x1a1310, fog: 0x1e1612, fogDensity: 0.0031,
           hemiSky: 0xd49c74, hemiGround: 0x332218, hemiInt: 0.66,
           keyCol: 0xffc082, keyInt: 1.38, rimCol: 0x7c5c6e, rimInt: 0.55,
-          mistCol: 0x857468
+          mistCol: 0xd9cbbd
         },
         storm: {
           bg: 0x07090e, fog: 0x0a0d14, fogDensity: 0.0044,
           hemiSky: 0x52647d, hemiGround: 0x161920, hemiInt: 0.44,
           keyCol: 0xa2b8d4, keyInt: 0.98, rimCol: 0x416085, rimInt: 0.78,
-          mistCol: 0x5c687a
+          mistCol: 0xa8b4c4
         },
         bloodmoon: {
           bg: 0x140709, fog: 0x1a090c, fogDensity: 0.0038,
           hemiSky: 0xb84a4a, hemiGround: 0x241010, hemiInt: 0.54,
           keyCol: 0xff9284, keyInt: 1.24, rimCol: 0xa82626, rimInt: 0.85,
-          mistCol: 0x855258
+          mistCol: 0xc9a8ac
         }
       };
       const m = moods[this.weatherMood] || moods.moonlit;
@@ -1727,25 +1727,25 @@ window.BaroviaDiorama3D = (() => {
       this.fogCtx = this.fogCanvas.getContext('2d');
       this.fogAlphaTex = new THREE.CanvasTexture(this.fogCanvas);
 
-      // 1:1 UV-matched dark swirling gothic mist texture (matches fogAlphaTex 1:1 so reveal cutouts NEVER shift!)
+      // 1:1 UV-matched lighter ethereal moonlit mist texture (matches fogAlphaTex 1:1!)
       const cloudTexCanvas = document.createElement('canvas');
       cloudTexCanvas.width = 512;
       cloudTexCanvas.height = 336;
       const cctx = cloudTexCanvas.getContext('2d');
-      cctx.fillStyle = '#1b202a';
+      cctx.fillStyle = '#aeb6c2';
       cctx.fillRect(0, 0, 512, 336);
       for (let i = 0; i < 180; i++) {
         const cx = Math.random() * 512;
         const cy = Math.random() * 336;
         const rad = 20 + Math.random() * 54;
         const g = cctx.createRadialGradient(cx, cy, 4, cx, cy, rad);
-        const tint = i % 4 === 0
-          ? 'rgba(104, 118, 140, 0.32)'
-          : i % 4 === 1
-            ? 'rgba(56, 66, 84, 0.42)'
-            : 'rgba(16, 19, 27, 0.52)';
+        const tint = i % 3 === 0
+          ? 'rgba(234, 238, 244, 0.38)'
+          : i % 3 === 1
+            ? 'rgba(176, 184, 198, 0.34)'
+            : 'rgba(128, 138, 154, 0.32)';
         g.addColorStop(0, tint);
-        g.addColorStop(1, 'rgba(22, 26, 36, 0)');
+        g.addColorStop(1, 'rgba(170, 178, 192, 0)');
         cctx.fillStyle = g;
         cctx.beginPath();
         cctx.arc(cx, cy, rad, 0, Math.PI * 2);
@@ -1754,10 +1754,10 @@ window.BaroviaDiorama3D = (() => {
       this.fogCloudMap = new THREE.CanvasTexture(cloudTexCanvas);
 
       this.fogBlanketMat = new THREE.MeshBasicMaterial({
-        color: 0x8d9bb0,
+        color: 0xd0d6de,
         map: this.fogCloudMap,
         transparent: true,
-        opacity: 0.96,
+        opacity: 0.94,
         alphaMap: this.fogAlphaTex,
         depthWrite: false
       });
@@ -1783,9 +1783,9 @@ window.BaroviaDiorama3D = (() => {
           const matLow = new THREE.SpriteMaterial({
             map: mistTextures[texIdx],
             transparent: true,
-            opacity: 0.54,
+            opacity: 0.64,
             depthWrite: false,
-            color: 0x8a97ab
+            color: 0xd4dae2
           });
           const spLow = new THREE.Sprite(matLow);
           const scaleLow = 30 + ((r * 7 + c * 13) % 4) * 2.2;
@@ -1801,17 +1801,17 @@ window.BaroviaDiorama3D = (() => {
             phase: (r * 1.3 + c * 0.9) % 6.28,
             driftSpeed: 0.28,
             driftAmp: 2.2,
-            maxOpacity: 0.54,
-            targetOpacity: 0.54
+            maxOpacity: 0.64,
+            targetOpacity: 0.64
           });
 
           if ((r + c) % 2 === 0) {
             const matHigh = new THREE.SpriteMaterial({
               map: mistTextures[(texIdx + 1) % mistTextures.length],
               transparent: true,
-              opacity: 0.3,
+              opacity: 0.38,
               depthWrite: false,
-              color: 0x6c7a90
+              color: 0xc4cedb
             });
             const spHigh = new THREE.Sprite(matHigh);
             const scaleHigh = scaleLow * 1.15;
@@ -1827,15 +1827,15 @@ window.BaroviaDiorama3D = (() => {
               phase: (r * 2.1 + c * 1.7) % 6.28,
               driftSpeed: 0.46,
               driftAmp: 3.4,
-              maxOpacity: 0.3,
-              targetOpacity: 0.3
+              maxOpacity: 0.38,
+              targetOpacity: 0.38
             });
           }
         }
       }
     }
 
-    _updateFogAlphaMap(revealZones, storyEvents) {
+    _updateFogAlphaMap(revealZones, storyEvents, trailPoints) {
       const ctx = this.fogCtx;
       const cw = this.fogCanvas.width;
       const ch = this.fogCanvas.height;
@@ -1855,9 +1855,9 @@ window.BaroviaDiorama3D = (() => {
         ctx.translate(cx, cy);
         if (rotDeg) ctx.rotate((rotDeg * Math.PI) / 180);
         ctx.scale(1, rry / rrx);
-        const g = ctx.createRadialGradient(0, 0, rrx * 0.55, 0, 0, rrx);
+        const g = ctx.createRadialGradient(0, 0, rrx * 0.52, 0, 0, rrx);
         g.addColorStop(0, 'rgba(0, 0, 0, 1)');
-        g.addColorStop(0.75, 'rgba(0, 0, 0, 0.92)');
+        g.addColorStop(0.74, 'rgba(0, 0, 0, 0.92)');
         g.addColorStop(1, 'rgba(0, 0, 0, 0)');
         ctx.fillStyle = g;
         ctx.beginPath();
@@ -1866,11 +1866,26 @@ window.BaroviaDiorama3D = (() => {
         ctx.restore();
       };
 
+      // 1. Clear all unlocked milestone zones
       for (const z of revealZones || []) {
-        punchClearing(z.x, z.y, z.rx * 1.18, z.ry * 1.18, z.rot || 0);
+        punchClearing(z.x, z.y, z.rx * 1.22, z.ry * 1.22, z.rot || 0);
       }
+      // 2. Clear around every unlocked story event
       for (const ev of storyEvents || []) {
-        punchClearing(ev.x, ev.y, 115, 105, 0);
+        punchClearing(ev.x, ev.y, 120, 110, 0);
+      }
+      // 3. Clear a continuous feathered corridor along the ENTIRE unlocked story path!
+      if (trailPoints && trailPoints.length > 1) {
+        for (let i = 1; i < trailPoints.length; i++) {
+          const [ax, ay] = trailPoints[i - 1];
+          const [bx, by] = trailPoints[i];
+          const segLen = Math.hypot(bx - ax, by - ay);
+          const steps = Math.max(2, Math.ceil(segLen / 32));
+          for (let s = 0; s <= steps; s++) {
+            const t = s / steps;
+            punchClearing(ax + (bx - ax) * t, ay + (by - ay) * t, 96, 86, 0);
+          }
+        }
       }
       this.fogAlphaTex.needsUpdate = true;
     }
@@ -2177,10 +2192,10 @@ window.BaroviaDiorama3D = (() => {
       // 1. Paint the crisp flat Indiana Jones dashed crimson ink line directly on the map!
       this._paintIndianaJonesTrail(trailPoints);
 
-      // 2. Update Solid Opaque 3D Mist Blanket + Billowing Clouds
-      this._updateFogAlphaMap(revealZones, storyEvents);
+      // 2. Update Lighter Ethereal Mist Blanket + Billowing Clouds (clears entire unlocked story path too!)
+      this._updateFogAlphaMap(revealZones, storyEvents, trailPoints);
       if (this.fogBlanketMat) {
-        this.fogBlanketMat.opacity = isDmMode ? dmFogOpacity : 0.99;
+        this.fogBlanketMat.opacity = isDmMode ? dmFogOpacity : 0.94;
       }
 
       const dmFactor = isDmMode ? dmFogOpacity * 0.72 : 1.0;
@@ -2194,7 +2209,16 @@ window.BaroviaDiorama3D = (() => {
             }
           }
         }
-        puff.targetOpacity = cleared ? 0.0 : (puff.maxOpacity || 0.72) * dmFactor;
+        if (!cleared && trailPoints && trailPoints.length > 1) {
+          for (let i = 1; i < trailPoints.length; i++) {
+            const d = distToSegment(puff.mx, puff.my, trailPoints[i - 1][0], trailPoints[i - 1][1], trailPoints[i][0], trailPoints[i][1]);
+            if (d < 105) {
+              cleared = true;
+              break;
+            }
+          }
+        }
+        puff.targetOpacity = cleared ? 0.0 : (puff.maxOpacity || 0.64) * dmFactor;
       }
 
       // 3. Rebuild Realistic PBR 3D Gothic Landmarks (preserve shared PBR materials!)
