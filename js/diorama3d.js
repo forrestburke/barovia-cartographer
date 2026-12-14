@@ -1316,6 +1316,25 @@ window.BaroviaDiorama3D = (() => {
         this.lightningLight.intensity = 0;
       }
 
+      if (this.waterMat) {
+        if (this.weatherMood === 'bloodmoon') {
+          this.waterMat.color.setHex(0xc86b68);
+          this.waterMat.emissive.setHex(0x2e0b0c);
+        } else if (this.weatherMood === 'dusk') {
+          this.waterMat.color.setHex(0xd4a47c);
+          this.waterMat.emissive.setHex(0x24170e);
+        } else if (this.weatherMood === 'snow') {
+          this.waterMat.color.setHex(0xc2d8ec);
+          this.waterMat.emissive.setHex(0x142434);
+        } else if (this.weatherMood === 'storm' || this.weatherMood === 'rain') {
+          this.waterMat.color.setHex(0x7c9cb5);
+          this.waterMat.emissive.setHex(0x0a1622);
+        } else {
+          this.waterMat.color.setHex(0x9ec4dc);
+          this.waterMat.emissive.setHex(0x0b1e2c);
+        }
+      }
+
       // Toggle real 3D rain-streak LineSegments vs soft particle system
       const isRainy = this.weatherMood === 'rain' || this.weatherMood === 'storm';
       if (this.rainLines) {
@@ -1519,56 +1538,72 @@ window.BaroviaDiorama3D = (() => {
       nameplate.position.set(0, -3.6, hd + 0.2);
       this.scene.add(nameplate);
 
-      // Flush, accurately aligned moonlit water shimmer for Barovia's 4 lakes (no floating dark ovals!)
-      const ripCanvas = document.createElement('canvas');
-      ripCanvas.width = 128;
-      ripCanvas.height = 128;
-      const rctx = ripCanvas.getContext('2d');
-      rctx.fillStyle = '#808080';
-      rctx.fillRect(0, 0, 128, 128);
-      for (let i = 0; i < 65; i++) {
-        const rx = Math.random() * 128;
-        const ry = Math.random() * 128;
-        rctx.strokeStyle = i % 2 === 0 ? 'rgba(215,215,215,0.45)' : 'rgba(55,55,55,0.45)';
-        rctx.lineWidth = 1.6;
-        rctx.beginPath();
-        rctx.moveTo(rx - 12, ry);
-        rctx.quadraticCurveTo(rx, ry - 3, rx + 12, ry);
-        rctx.stroke();
+      // Exact shoreline-matched reflective water surface for ALL lakes & rivers (conforms 100% to terrain + Fog of War!)
+      this.baseWaterCanvas = document.createElement('canvas');
+      this.baseWaterCanvas.width = 1600;
+      this.baseWaterCanvas.height = 1050;
+      const bwCtx = this.baseWaterCanvas.getContext('2d');
+      bwCtx.lineCap = 'round';
+      bwCtx.lineJoin = 'round';
+      for (const r of this.data.RIVERS) {
+        const p = new Path2D(r.d);
+        bwCtx.strokeStyle = 'rgba(72, 118, 144, 0.72)';
+        bwCtx.lineWidth = 5.2;
+        bwCtx.stroke(p);
+        bwCtx.strokeStyle = 'rgba(116, 168, 194, 0.90)';
+        bwCtx.lineWidth = 2.4;
+        bwCtx.stroke(p);
       }
-      this.waterBumpTex = new THREE.CanvasTexture(ripCanvas);
-      this.waterBumpTex.wrapS = THREE.RepeatWrapping;
-      this.waterBumpTex.wrapT = THREE.RepeatWrapping;
-      this.waterBumpTex.repeat.set(4, 3);
+      for (const lake of this.data.LAKES) {
+        const p = new Path2D(lake.d);
+        bwCtx.fillStyle = 'rgba(88, 138, 166, 0.86)';
+        bwCtx.fill(p);
+      }
 
-      const waterMat = new THREE.MeshStandardMaterial({
-        color: 0x366075,
-        emissive: 0x0e222e,
-        emissiveIntensity: 0.35,
-        bumpMap: this.waterBumpTex,
-        bumpScale: 0.12,
-        roughness: 0.16,
-        metalness: 0.42,
+      this.liveWaterCanvas = document.createElement('canvas');
+      this.liveWaterCanvas.width = 1600;
+      this.liveWaterCanvas.height = 1050;
+      this.liveWaterCtx = this.liveWaterCanvas.getContext('2d');
+      this.liveWaterCtx.drawImage(this.baseWaterCanvas, 0, 0);
+
+      this.liveWaterTex = new THREE.CanvasTexture(this.liveWaterCanvas);
+      this.liveWaterTex.anisotropy = 8;
+
+      this.waterUniforms = { uTime: { value: 0 } };
+      this.waterMat = new THREE.MeshStandardMaterial({
+        map: this.liveWaterTex,
+        color: 0x9ec4dc,
+        emissive: 0x0b1e2c,
+        emissiveIntensity: 0.24,
+        roughness: 0.12,
+        metalness: 0.62,
         transparent: true,
-        opacity: 0.55,
-        depthWrite: false
+        opacity: 0.62,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2
       });
-      const lakeSpecs = [
-        { mx: 705, my: 318, rx: 14.5, rz: 7.4 }, // Lake Zarovich
-        { mx: 355, my: 428, rx: 9.6, rz: 5.5 },  // Lake Baratok
-        { mx: 560, my: 632, rx: 6.4, rz: 4.1 },  // Luna Lake
-        { mx: 1126, my: 580, rx: 4.6, rz: 3.1 }  // Tser Pool (seated cleanly inside painted pool!)
-      ];
-      for (const lk of lakeSpecs) {
-        const w = mapToWorld(lk.mx, lk.my);
-        const h = sampleElevation(lk.mx, lk.my);
-        const disc = new THREE.Mesh(new THREE.CircleGeometry(1, 28), waterMat);
-        disc.rotation.x = -Math.PI / 2;
-        disc.scale.set(lk.rx, lk.rz, 1);
-        disc.position.set(w.x, h + 0.08, w.z);
-        this.scene.add(disc);
-        this.lakeEntries.push({ mesh: disc, mx: lk.mx, my: lk.my });
-      }
+      this.waterMat.onBeforeCompile = (shader) => {
+        shader.uniforms.uTime = this.waterUniforms.uTime;
+        shader.fragmentShader = 'uniform float uTime;\n' + shader.fragmentShader;
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <normal_fragment_maps>',
+          `#include <normal_fragment_maps>
+          {
+            vec2 wuv = vUv * vec2(125.0, 82.0);
+            float w1 = sin(wuv.x * 1.6 + uTime * 1.25 + cos(wuv.y * 1.35 - uTime * 0.85));
+            float w2 = cos(wuv.y * 2.1 - uTime * 1.05 + sin(wuv.x * 1.85 + uTime * 0.65));
+            float w3 = sin((wuv.x + wuv.y) * 2.8 - uTime * 1.6) * 0.5;
+            normal = normalize(normal + vec3((w1 + w3) * 0.055, (w2 - w3) * 0.055, 0.0));
+          }`
+        );
+      };
+
+      this.waterMesh = new THREE.Mesh(geo, this.waterMat);
+      this.waterMesh.position.y = 0.04;
+      this.waterMesh.receiveShadow = true;
+      this.scene.add(this.waterMesh);
     }
 
     // Composite parchment base + Indiana Jones dashed red trail + seamless terrain-baked Fog of War!
@@ -1661,6 +1696,20 @@ window.BaroviaDiorama3D = (() => {
       ctx.restore();
 
       this.liveMapTex.needsUpdate = true;
+
+      // Mask shoreline-exact water reflections with the exact same feathered Fog of War
+      if (this.liveWaterCtx && this.baseWaterCanvas) {
+        const wctx = this.liveWaterCtx;
+        wctx.globalCompositeOperation = 'source-over';
+        wctx.clearRect(0, 0, 1600, 1050);
+        wctx.drawImage(this.baseWaterCanvas, 0, 0);
+        wctx.save();
+        wctx.globalCompositeOperation = 'destination-out';
+        wctx.globalAlpha = isDmMode ? dmFogOpacity : 1.0;
+        wctx.drawImage(this.fogCompositeCanvas, 0, 0);
+        wctx.restore();
+        this.liveWaterTex.needsUpdate = true;
+      }
     }
 
     // Dense, realistic ~1,550-tree GPU-instanced gothic spruce forest (Svalich Woods!)
@@ -2306,11 +2355,8 @@ window.BaroviaDiorama3D = (() => {
       // 1. Paint crisp Indiana Jones dashed red line + seamless terrain-baked Fog of War!
       this._paintMapAndFog(trailPoints, revealZones, storyEvents, isDmMode, dmFogOpacity, rumoredLocationIds);
 
-      // 2. Softly tint shrouded forests into misty silhouettes & hide unvisited lakes
+      // 2. Softly tint shrouded forests into misty silhouettes
       this._updateShroudedForests(revealZones, storyEvents, trailPoints, isDmMode);
-      for (const lk of this.lakeEntries) {
-        lk.mesh.visible = isDmMode || this.isPointRevealed(lk.mx, lk.my, revealZones, 1.24);
-      }
 
       // 3. Update wispy atmospheric 3D frontier mist sprites
       const dmFactor = isDmMode ? dmFogOpacity * 0.72 : 1.0;
@@ -2546,10 +2592,9 @@ window.BaroviaDiorama3D = (() => {
           }
         }
 
-        // Animate shimmering moonlit lake water ripples
-        if (this.waterBumpTex) {
-          this.waterBumpTex.offset.x = (t * 0.018) % 1;
-          this.waterBumpTex.offset.y = (t * 0.011) % 1;
+        // Animate shimmering moonlit lake & river water ripples
+        if (this.waterUniforms) {
+          this.waterUniforms.uTime.value = t;
         }
 
         // Gently flicker off-frame study tallow candlelights
