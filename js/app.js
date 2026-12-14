@@ -22,28 +22,43 @@
   const TAROKKA_SLOTS = [
     {
       id: 'card-1',
+      suit: 'Nine of Glyphs',
       cardName: 'I. The Traitor',
-      reading: 'A symbol of treachery and hidden betrayal. Knowledge of the ancient vampire’s past lies where darkness masks true allegiance.'
+      flameColor: '#56a8e8',
+      vision: 'Cerulean candlelight dances across a smirking guardsman looking up at a haughty priest, readying a wickedly curved dagger behind his back.',
+      reading: 'This card tells of history. Knowledge of the ancient will help you better understand your enemy. I see the ancient foe of an old and noble house. The lost soul will lead you to him.'
     },
     {
       id: 'card-2',
+      suit: 'Five of Swords',
       cardName: 'II. The Myrmidon',
-      reading: 'A mark of loyalty and martial devotion. A stalwart champion or guardian holds the key to reclaiming this sacred relic.'
+      flameColor: '#f0c44d',
+      vision: 'The candlelight bursts into fierce yellow, revealing an armored warrior clutching a cracked iron sword and wooden shield, face hidden beneath a heavy iron helm.',
+      reading: 'This card tells of a powerful force for good and protection, a holy symbol of great hope. A stalwart champion or guardian holds the key to reclaiming this sacred relic.'
     },
     {
       id: 'card-3',
+      suit: 'Eight of Glyphs',
       cardName: 'III. The Bishop',
-      reading: 'A sign of faith, corruption, and fallen grace. The blade of sunlight rests within hallowed—or desecrated—ground.'
+      flameColor: '#eef4ff',
+      vision: 'The flame vanishes for a heartbeat, then erupts in blinding, burning white—revealing a solemn-faced man in holy vestments clutching a smoking bronze censer.',
+      reading: 'This is a card of power and strength. It tells of a weapon of vengeance: a sword of sunlight. What you seek lies in an amber prison, where the devil fears to tread. This weapon is long hidden. The house of the fallen dragon can lead you there.'
     },
     {
       id: 'card-4',
+      suit: 'High Deck',
       cardName: 'IV. The Mists',
-      reading: 'An unpredictable ally shrouded in mystery and wandering paths, whose fate is deeply tangled with the shifting mists of Barovia.'
+      flameColor: '#a878e6',
+      vision: 'Swirling violet embers leap from the wicks, illuminating a quiet graveyard choked with fog, its entrance sealed behind a sharp iron fence.',
+      reading: 'This card sheds light on one who will help you greatly in the battle against darkness—an unpredictable ally shrouded in mystery and wandering paths, whose fate is deeply tangled with the shifting mists of Barovia.'
     },
     {
       id: 'card-5',
+      suit: 'High Deck',
       cardName: 'V. The Marionette',
-      reading: 'The master of Ravenloft awaits in a place of strings, illusions, and hollow mimicry.'
+      flameColor: '#a83632',
+      vision: 'Creeping shadows nearly swallow the candlelight, barely revealing a crowned, grinning emperor reaching for a goblet—his wooden puppet limbs lashed to strings disappearing into the dark overhead.',
+      reading: 'Your enemy is a creature of darkness, whose powers are beyond mortality. When the hour of judgment arrives, this card will lead you to him—waiting in a place of strings, illusions, and hollow mimicry.'
     }
   ];
 
@@ -772,9 +787,10 @@
       // FRONT FACE: Ornate illustrated antique gothic Tarokka card
       const front = document.createElement('div');
       front.className = `tarokka-face tarokka-front ${entry.found ? 'is-found' : ''} ${entry.identified ? 'is-identified' : ''}`;
+      if (slot.flameColor) front.style.setProperty('--candle-glow', slot.flameColor);
       const statusText = entry.found ? '✦ Fortune Found' : entry.identified ? '◈ Identified' : 'Click to turn card';
       front.innerHTML = `
-        <span class="tarokka-front-num">Tarokka Reading</span>
+        <span class="tarokka-front-num">${slot.suit || 'Tarokka Reading'}</span>
         ${TAROKKA_EMBLEMS[slot.id] || ''}
         <div class="tarokka-front-name">${slot.cardName}</div>
         <span class="tarokka-front-hint">${statusText}</span>
@@ -788,12 +804,13 @@
       // BACK FACE: Reading, Identified/Found checkboxes, Notes & Suspected Location
       const back = document.createElement('div');
       back.className = `tarokka-face tarokka-back ${entry.found ? 'is-found' : ''} ${entry.identified ? 'is-identified' : ''}`;
+      if (slot.flameColor) back.style.setProperty('--candle-glow', slot.flameColor);
 
       const top = document.createElement('div');
       top.className = 'tarokka-slot-top';
       const roleSpan = document.createElement('span');
       roleSpan.className = 'tarokka-slot-role';
-      roleSpan.textContent = slot.cardName;
+      roleSpan.textContent = slot.suit ? `${slot.cardName} · ${slot.suit}` : slot.cardName;
 
       const flipBackBtn = document.createElement('button');
       flipBackBtn.type = 'button';
@@ -834,6 +851,10 @@
       foundLbl.append(chk, document.createTextNode(' Found'));
       checksWrap.append(idLbl, foundLbl);
 
+      const visionP = document.createElement('p');
+      visionP.className = 'tarokka-vision-desc';
+      visionP.textContent = slot.vision || '';
+
       const readingP = document.createElement('p');
       readingP.className = 'tarokka-reading-quote';
       readingP.textContent = `“${slot.reading}”`;
@@ -872,11 +893,16 @@
       });
 
       locRow.append(sel, locBtn);
-      back.append(top, checksWrap, readingP, notesArea, locRow);
+      back.append(top, checksWrap, visionP, readingP, notesArea, locRow);
       card.append(front, back);
       scene.appendChild(card);
       dom.tarokkaList.appendChild(scene);
     }
+
+    const epilogue = document.createElement('p');
+    epilogue.className = 'tarokka-epilogue';
+    epilogue.textContent = 'As the last syllable passes her lips, the candlelight burns down to its ordinary crimson glow. The whispering of the wind, the distant hooting of an owl, and the lapping of the Ivlis River return—and Madam Eva regards you silently with dark, heavy eyes.';
+    dom.tarokkaList.appendChild(epilogue);
   }
 
   function renderDmMilestones(view) {
