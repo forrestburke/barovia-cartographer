@@ -32,6 +32,8 @@
       <span id="hud-barovian-date">Octyavr 30</span>
       <span class="dot">·</span>
       <span id="hud-moon">🌖</span>
+      <span class="dot">·</span>
+      <span id="cloud-status" class="cloud-status" title="Live Cloud Sync Status">○ Local</span>
     </div>
     <div class="mini-tools-row">
       <button id="btn-tool-pin" class="mini-tool-pill" type="button" title="Drop Custom Field Pin on Revealed Terrain (P)">📍 Pin</button>
@@ -115,7 +117,7 @@
       </div>
 
       <div class="dm-btn-row">
-        <button id="btn-copy-sync" class="dm-jump-btn" style="flex:1.4;" type="button" title="Copy shareable Player Link with all unlocked arcs, notes & Tarokka">🔗 Copy Player Link</button>
+        <button id="btn-copy-sync" class="dm-jump-btn" style="flex:1.4;" type="button" title="Copy the clean shareable URL (auto-syncs live via Firebase)">🔗 Copy Clean URL</button>
         <button id="btn-export" class="dm-mini-btn" type="button" title="Export Save JSON">💾 JSON</button>
         <button id="btn-import" class="dm-mini-btn" type="button" title="Load Save JSON">📂</button>
         <input id="file-import-input" type="file" accept=".json,application/json" hidden />
@@ -207,13 +209,18 @@
     </form>
   </div>
 
+  <!-- Firebase Compat SDK (Firestore Live Cloud Sync) -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
+
   <!-- Three.js UMD (works seamlessly on file:// and http:// with zero build step) -->
   <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
-  <script src="js/baroviaData.js?v=20261214b"></script>
-  <script src="js/reloadedTimeline.js?v=20261214f"></script>
-  <script src="js/gothicAssets.js?v=20261214b"></script>
-  <script src="js/soundscape.js?v=20261214b"></script>
-  <script src="js/diorama3d.js?v=20261214h"></script>
-  <script src="js/app.js?v=20261214g"></script>
+  <script src="js/baroviaData.js?v=20261214i"></script>
+  <script src="js/reloadedTimeline.js?v=20261214i"></script>
+  <script src="js/gothicAssets.js?v=20261214i"></script>
+  <script src="js/soundscape.js?v=20261214i"></script>
+  <script src="js/cloudSync.js?v=20261214i"></script>
+  <script src="js/diorama3d.js?v=20261214i"></script>
+  <script src="js/app.js?v=20261214i"></script>
 </body>
 </html>

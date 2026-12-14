@@ -1,0 +1,135 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structure:
+//
+// Collection: campaigns
+// Document ID: barovia-main (exact singleton document)
+// Access Pattern: Shared tabletop D&D campaign map hosted on GitHub Pages
+//                 with explicit unauthenticated read/write access (no
+//                 Firebase Auth login required). No PII is stored.
+// Fields (all required, strict allowlist):
+//   - version: int (1..1000) - schema version
+//   - dmFogOpacity: number (0..1) - DM fog-of-war overlay opacity
+//   - weatherMood: string (max 24 chars, enum: 'moonlit' | 'dusk' | 'storm' | 'bloodmoon')
+//   - unlockedMilestones: list (max 40 items) - unlocked story arc IDs
+//   - unlockedSubStops: list (max 80 items) - unlocked mid-arc sub-stop IDs
+//   - rumoredLocations: list (max 40 items) - rumored location IDs
+//   - milestoneDays: map (max 60 entries) - milestone ID -> campaign day mapping
+//   - scrubDay: int (1..365) - currently selected campaign day on timeline scrubber
+//   - customReveals: list (max 60 items) - custom DM fog-brush reveal zones
+//   - pins: list (max 80 items) - player/DM custom map pins
+//   - tarokka: map (max 20 entries) - Madam Eva Tarokka card tracking state
+//   - notesByLocation: map (max 100 entries) - location ID -> campaign notes
+//   - notesByEvent: map (max 100 entries) - story event ID -> campaign notes
+//   - updatedAt: int (>= 0, epoch ms) or timestamp - last update timestamp
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Validate that the document contains only the allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate that all required fields exist on the resulting document
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that a value is a list within the maximum allowed size
+    function isValidList(val, maxSize) {
+      return val is list && val.size() <= maxSize;
+    }
+
+    // Validate that a value is a map within the maximum allowed entry count
+    function isValidSizedMap(val, maxEntries) {
+      return val is map && val.size() <= maxEntries;
+    }
+
+    // Validate weatherMood enum and string length bound
+    function isValidWeatherMood(mood) {
+      return mood is string &&
+             mood.size() <= 24 &&
+             mood in ['moonlit', 'dusk', 'storm', 'bloodmoon'];
+    }
+
+    // Validate updatedAt is either a non-negative integer or a Firestore timestamp
+    function isValidUpdatedAt(val) {
+      return val is timestamp || (val is int && val >= 0);
+    }
+
+    // ===============================================================
+    // Domain Validator (called in BOTH create and update)
+    // ===============================================================
+
+    function isValidCampaignState(data) {
+      let allowedFields = [
+        'version',
+        'dmFogOpacity',
+        'weatherMood',
+        'unlockedMilestones',
+        'unlockedSubStops',
+        'rumoredLocations',
+        'milestoneDays',
+        'scrubDay',
+        'customReveals',
+        'pins',
+        'tarokka',
+        'notesByLocation',
+        'notesByEvent',
+        'updatedAt'
+      ];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasRequiredFields(allowedFields) &&
+             data.version is int &&
+             data.version >= 1 &&
+             data.version <= 1000 &&
+             data.dmFogOpacity is number &&
+             data.dmFogOpacity >= 0 &&
+             data.dmFogOpacity <= 1 &&
+             isValidWeatherMood(data.weatherMood) &&
+             isValidList(data.unlockedMilestones, 40) &&
+             isValidList(data.unlockedSubStops, 80) &&
+             isValidList(data.rumoredLocations, 40) &&
+             isValidSizedMap(data.milestoneDays, 60) &&
+             data.scrubDay is int &&
+             data.scrubDay >= 1 &&
+             data.scrubDay <= 365 &&
+             isValidList(data.customReveals, 60) &&
+             isValidList(data.pins, 80) &&
+             isValidSizedMap(data.tarokka, 20) &&
+             isValidSizedMap(data.notesByLocation, 100) &&
+             isValidSizedMap(data.notesByEvent, 100) &&
+             isValidUpdatedAt(data.updatedAt);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Singleton campaign state document (no list, no delete, no subcollections)
+    match /campaigns/barovia-main {
+      allow get: if true;
+      allow list: if false;
+      allow create: if isValidCampaignState(request.resource.data);
+      allow update: if isValidCampaignState(request.resource.data);
+      allow delete: if false;
+    }
+
+    // Default deny all other collections, documents, and subcollections
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -593,6 +593,16 @@ html, body {
   text-shadow: 0 1px 8px rgba(0, 0, 0, 0.9);
 }
 
+.cloud-status {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-muted);
+  letter-spacing: 0.03em;
+}
+.cloud-status.is-synced { color: #8ad49a; }
+.cloud-status.is-saving { color: #f0c26b; }
+.cloud-status.is-offline { color: #c98a82; }
+
 .floating-top-right {
   position: fixed;
   top: 18px;

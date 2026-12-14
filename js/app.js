@@ -159,10 +159,13 @@
     }
   }
 
-  function saveState() {
+  function saveState(skipCloud = false) {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch (_) {}
+    if (!skipCloud && window.BaroviaCloudSync) {
+      window.BaroviaCloudSync.pushState(state);
+    }
   }
 
   function getMilestoneDay(m) {
@@ -299,6 +302,7 @@
     hudDay: document.getElementById('hud-day'),
     hudBarovianDate: document.getElementById('hud-barovian-date'),
     hudMoon: document.getElementById('hud-moon'),
+    cloudStatus: document.getElementById('cloud-status'),
     btnCompass: document.getElementById('btn-compass'),
     btnAudio: document.getElementById('btn-audio'),
     compassArrow: document.getElementById('compass-arrow'),
@@ -1155,16 +1159,16 @@
   });
 
   dom.btnCopySync.addEventListener('click', () => {
-    const hash = encodeStateToHash(state);
-    const shareUrl = `${window.location.href.split('#')[0]}${hash}`;
+    // With Firebase Cloud Sync active, the clean GitHub Pages URL IS the live Player Link!
+    const cleanUrl = window.location.href.split('#')[0].split('?')[0];
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(shareUrl).then(() => {
-        showBanner('Player Sync Link copied! Share it with your cartographer to sync progress.', true);
+      navigator.clipboard.writeText(cleanUrl).then(() => {
+        showBanner('Clean Player URL copied! All progress syncs live automatically.', true);
       }).catch(() => {
-        prompt('Copy this Player Sync Link:', shareUrl);
+        prompt('Copy this Player URL:', cleanUrl);
       });
     } else {
-      prompt('Copy this Player Sync Link:', shareUrl);
+      prompt('Copy this Player URL:', cleanUrl);
     }
   });
 
@@ -1348,6 +1352,37 @@
     }
   });
 
-  // Initial render + focus smoothly on the eastern valley / Vallaki route
+  // Initial render
   renderAll();
+
+  // Initialize live Firebase Cloud Firestore sync
+  if (window.BaroviaCloudSync) {
+    window.BaroviaCloudSync.init({
+      getInitialState: () => state,
+      onStatus(status, label) {
+        if (!dom.cloudStatus) return;
+        dom.cloudStatus.textContent = status === 'synced' ? `● ${label}` : `○ ${label}`;
+        dom.cloudStatus.className = `cloud-status is-${status}`;
+      },
+      onRemoteState(remoteData) {
+        const defaults = createDefaultState();
+        const currentMode = state.mode;
+        state = {
+          ...defaults,
+          ...remoteData,
+          mode: currentMode, // Never let remote sync kick DM out of DM mode or put players into DM mode
+          milestoneDays: { ...defaults.milestoneDays, ...(remoteData.milestoneDays || {}) },
+          tarokka: { ...defaults.tarokka, ...(remoteData.tarokka || {}) },
+          notesByLocation: { ...(remoteData.notesByLocation || {}) },
+          notesByEvent: { ...(remoteData.notesByEvent || {}) },
+          customReveals: Array.isArray(remoteData.customReveals) ? remoteData.customReveals : [],
+          pins: Array.isArray(remoteData.pins) ? remoteData.pins : [],
+          unlockedSubStops: Array.isArray(remoteData.unlockedSubStops) ? remoteData.unlockedSubStops : [],
+          rumoredLocations: Array.isArray(remoteData.rumoredLocations) ? remoteData.rumoredLocations : []
+        };
+        saveState(true); // Persist locally without echoing back to Firestore
+        renderAll();
+      }
+    });
+  }
 })();
