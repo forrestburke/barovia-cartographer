@@ -1393,27 +1393,27 @@ window.BaroviaDiorama3D = (() => {
       this.terrainMesh.castShadow = true;
       this.scene.add(this.terrainMesh);
 
-      // Prepare reusable 1600x1050 lighter moonlit marbled mist texture for seamless terrain-baked Fog of War
+      // Prepare reusable 1600x1050 moody twilight-mist texture (cool slate-grey mist, NEVER bright white snow!)
       this.fogCloudCanvas = document.createElement('canvas');
       this.fogCloudCanvas.width = 1600;
       this.fogCloudCanvas.height = 1050;
       const fctx = this.fogCloudCanvas.getContext('2d');
-      fctx.fillStyle = '#bcc4cf';
+      fctx.fillStyle = '#7e8694';
       fctx.fillRect(0, 0, 1600, 1050);
       let fSeed = 5153;
       const fRand = () => { fSeed = (fSeed * 16807) % 2147483647; return (fSeed - 1) / 2147483646; };
       for (let i = 0; i < 240; i++) {
         const cx = fRand() * 1600;
         const cy = fRand() * 1050;
-        const rad = 55 + fRand() * 155;
+        const rad = 60 + fRand() * 165;
         const g = fctx.createRadialGradient(cx, cy, 8, cx, cy, rad);
         const tint = i % 3 === 0
-          ? 'rgba(236, 240, 246, 0.36)'
+          ? 'rgba(156, 166, 180, 0.34)'
           : i % 3 === 1
-            ? 'rgba(182, 190, 204, 0.32)'
-            : 'rgba(138, 148, 164, 0.28)';
+            ? 'rgba(104, 114, 130, 0.34)'
+            : 'rgba(64, 72, 88, 0.32)';
         g.addColorStop(0, tint);
-        g.addColorStop(1, 'rgba(180, 188, 200, 0)');
+        g.addColorStop(1, 'rgba(110, 118, 132, 0)');
         fctx.fillStyle = g;
         fctx.beginPath();
         fctx.arc(cx, cy, rad, 0, Math.PI * 2);
@@ -1720,12 +1720,12 @@ window.BaroviaDiorama3D = (() => {
       this.scene.add(instTrunk, inst1, inst2, inst3);
     }
 
-    // Softly tint shrouded trees into misty-slate silhouettes so they blend organically with the fog (zero clipping!)
+    // Tint shrouded trees into dark ghostly twilight-pine silhouettes (NOT snow-white!)
     _updateShroudedForests(revealZones, storyEvents, trailPoints, isDmMode) {
       if (!this.treeInstMeshes) return;
       const { inst1, inst2, inst3, palette } = this.treeInstMeshes;
       const col = new THREE.Color();
-      const mistSilCol = new THREE.Color(0x8892a0);
+      const mistSilCol = new THREE.Color(0x3a474b);
 
       for (let i = 0; i < this.treeSpots.length; i++) {
         const t = this.treeSpots[i];
@@ -1777,14 +1777,14 @@ window.BaroviaDiorama3D = (() => {
           const matLow = new THREE.SpriteMaterial({
             map: mistTextures[texIdx],
             transparent: true,
-            opacity: 0.36,
+            opacity: 0.46,
             depthWrite: false,
-            color: 0xd8dee6
+            color: 0xbcc6d4
           });
           const spLow = new THREE.Sprite(matLow);
-          const scaleLow = 34 + ((r * 7 + c * 13) % 4) * 2.5;
-          spLow.scale.set(scaleLow, scaleLow * 0.44, 1);
-          spLow.position.set(w.x, elev + 4.4 + ((c + r) % 2) * 0.5, w.z);
+          const scaleLow = 40 + ((r * 7 + c * 13) % 4) * 3.0;
+          spLow.scale.set(scaleLow, scaleLow * 0.38, 1);
+          spLow.position.set(w.x, elev + 4.2 + ((c + r) % 2) * 0.5, w.z);
           this.mistGroup.add(spLow);
 
           this.mistPuffs.push({
@@ -1792,25 +1792,28 @@ window.BaroviaDiorama3D = (() => {
             mx, my,
             baseX: w.x,
             baseY: spLow.position.y,
+            baseZ: w.z,
+            baseScaleX: scaleLow,
+            baseScaleY: scaleLow * 0.38,
             phase: (r * 1.3 + c * 0.9) % 6.28,
-            driftSpeed: 0.24,
-            driftAmp: 2.6,
-            maxOpacity: 0.36,
-            targetOpacity: 0.36
+            driftSpeed: 0.42,
+            driftAmp: 5.5,
+            maxOpacity: 0.46,
+            targetOpacity: 0.46
           });
 
           if ((r + c) % 2 === 0) {
             const matHigh = new THREE.SpriteMaterial({
               map: mistTextures[(texIdx + 1) % mistTextures.length],
               transparent: true,
-              opacity: 0.22,
+              opacity: 0.28,
               depthWrite: false,
-              color: 0xc8d2df
+              color: 0xa6b4c8
             });
             const spHigh = new THREE.Sprite(matHigh);
-            const scaleHigh = scaleLow * 1.18;
-            spHigh.scale.set(scaleHigh, scaleHigh * 0.38, 1);
-            spHigh.position.set(w.x + 2.4, elev + 6.4, w.z - 1.5);
+            const scaleHigh = scaleLow * 1.22;
+            spHigh.scale.set(scaleHigh, scaleHigh * 0.34, 1);
+            spHigh.position.set(w.x + 3.0, elev + 6.6, w.z - 1.5);
             this.mistGroup.add(spHigh);
 
             this.mistPuffs.push({
@@ -1818,11 +1821,14 @@ window.BaroviaDiorama3D = (() => {
               mx, my,
               baseX: spHigh.position.x,
               baseY: spHigh.position.y,
+              baseZ: spHigh.position.z,
+              baseScaleX: scaleHigh,
+              baseScaleY: scaleHigh * 0.34,
               phase: (r * 2.1 + c * 1.7) % 6.28,
-              driftSpeed: 0.38,
-              driftAmp: 3.8,
-              maxOpacity: 0.22,
-              targetOpacity: 0.22
+              driftSpeed: 0.65,
+              driftAmp: 7.5,
+              maxOpacity: 0.28,
+              targetOpacity: 0.28
             });
           }
         }
@@ -2306,14 +2312,21 @@ window.BaroviaDiorama3D = (() => {
 
         for (const puff of this.mistPuffs) {
           const curOp = puff.sprite.material.opacity;
-          const nextOp = curOp + (puff.targetOpacity - curOp) * (1 - Math.exp(-4.5 * dt));
+          const breath = 0.84 + Math.sin(t * 0.65 + puff.phase) * 0.16;
+          const goalOp = puff.targetOpacity * breath;
+          const nextOp = curOp + (goalOp - curOp) * (1 - Math.exp(-4.5 * dt));
           puff.sprite.material.opacity = nextOp;
           puff.sprite.visible = nextOp > 0.015;
           if (puff.sprite.visible) {
-            const spd = puff.driftSpeed || 0.3;
-            const amp = puff.driftAmp || 1.5;
+            const spd = puff.driftSpeed || 0.42;
+            const amp = puff.driftAmp || 5.5;
             puff.sprite.position.x = puff.baseX + Math.sin(t * spd + puff.phase) * amp;
-            puff.sprite.position.y = puff.baseY + Math.cos(t * (spd * 1.2) + puff.phase) * 0.4;
+            puff.sprite.position.z = (puff.baseZ || puff.sprite.position.z) + Math.cos(t * (spd * 0.7) + puff.phase) * (amp * 0.35);
+            puff.sprite.position.y = puff.baseY + Math.cos(t * (spd * 0.9) + puff.phase) * 0.55;
+            if (puff.baseScaleX) {
+              const sPulse = 1 + Math.sin(t * 0.5 + puff.phase) * 0.09;
+              puff.sprite.scale.set(puff.baseScaleX * sPulse, puff.baseScaleY * sPulse, 1);
+            }
           }
         }
 
