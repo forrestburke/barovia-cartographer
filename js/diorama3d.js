@@ -1145,10 +1145,12 @@ window.BaroviaDiorama3D = (() => {
       this.lightningTimer = 4;
       this.lightningFlash = 0;
       this.mistPuffs = [];
-      this.fogCanvas = null;
-      this.fogCtx = null;
-      this.fogAlphaTex = null;
-      this.fogBlanketMat = null;
+      this.lakeEntries = [];
+      this.treeSpots = [];
+      this.treeInstMeshes = null;
+      this.fogCloudCanvas = null;
+      this.fogCompositeCanvas = null;
+      this.fogCompositeCtx = null;
       this.baseMapCanvas = null;
       this.liveMapCanvas = null;
       this.liveMapCtx = null;
@@ -1391,8 +1393,36 @@ window.BaroviaDiorama3D = (() => {
       this.terrainMesh.castShadow = true;
       this.scene.add(this.terrainMesh);
 
-      // Scatter instanced jagged dark-slate cliff boulders along Pillarstone, Tser Gorge & alpine ridges!
-      this._buildCliffBoulders();
+      // Prepare reusable 1600x1050 lighter moonlit marbled mist texture for seamless terrain-baked Fog of War
+      this.fogCloudCanvas = document.createElement('canvas');
+      this.fogCloudCanvas.width = 1600;
+      this.fogCloudCanvas.height = 1050;
+      const fctx = this.fogCloudCanvas.getContext('2d');
+      fctx.fillStyle = '#bcc4cf';
+      fctx.fillRect(0, 0, 1600, 1050);
+      let fSeed = 5153;
+      const fRand = () => { fSeed = (fSeed * 16807) % 2147483647; return (fSeed - 1) / 2147483646; };
+      for (let i = 0; i < 240; i++) {
+        const cx = fRand() * 1600;
+        const cy = fRand() * 1050;
+        const rad = 55 + fRand() * 155;
+        const g = fctx.createRadialGradient(cx, cy, 8, cx, cy, rad);
+        const tint = i % 3 === 0
+          ? 'rgba(236, 240, 246, 0.36)'
+          : i % 3 === 1
+            ? 'rgba(182, 190, 204, 0.32)'
+            : 'rgba(138, 148, 164, 0.28)';
+        g.addColorStop(0, tint);
+        g.addColorStop(1, 'rgba(180, 188, 200, 0)');
+        fctx.fillStyle = g;
+        fctx.beginPath();
+        fctx.arc(cx, cy, rad, 0, Math.PI * 2);
+        fctx.fill();
+      }
+      this.fogCompositeCanvas = document.createElement('canvas');
+      this.fogCompositeCanvas.width = 1600;
+      this.fogCompositeCanvas.height = 1050;
+      this.fogCompositeCtx = this.fogCompositeCanvas.getContext('2d');
 
       // Dark carved walnut diorama table frame underneath
       const plinth = new THREE.Mesh(
@@ -1501,75 +1531,22 @@ window.BaroviaDiorama3D = (() => {
         disc.scale.set(lk.rx, lk.rz, 1);
         disc.position.set(w.x, h + 0.08, w.z);
         this.scene.add(disc);
+        this.lakeEntries.push({ mesh: disc, mx: lk.mx, my: lk.my });
       }
     }
 
-    // GPU-instanced jagged dark-slate cliff boulders around Pillarstone, Tser Gorge & steep mountain ridges
-    _buildCliffBoulders() {
-      const rocks = [];
-      let seed = 7731;
-      const rand = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
-
-      const zones = [
-        { cx: 1058, cy: 452, rx: 68, ry: 58, n: 58 }, // Pillarstone of Ravenloft crag!
-        { cx: 1055, cy: 525, rx: 45, ry: 38, n: 26 }, // Tser Falls rocky gorge
-        { cx: 882, cy: 462, rx: 52, ry: 42, n: 22 },  // Old Bonegrinder bluff
-        { cx: 680, cy: 140, rx: 190, ry: 65, n: 45 }, // Mount Baratok cliffs
-        { cx: 880, cy: 760, rx: 210, ry: 120, n: 65 },// Mount Ghakis alpine spine
-        { cx: 290, cy: 765, rx: 75, ry: 55, n: 26 },  // Yester Hill boulders
-        { cx: 185, cy: 398, rx: 55, ry: 48, n: 22 }   // Krezk / Abbey cliffs
-      ];
-
-      for (const z of zones) {
-        for (let i = 0; i < z.n; i++) {
-          const a = rand() * Math.PI * 2;
-          const r = 0.25 + Math.sqrt(rand()) * 0.75;
-          const mx = z.cx + Math.cos(a) * z.rx * r;
-          const my = z.cy + Math.sin(a) * z.ry * r;
-          const h = sampleElevation(mx, my);
-          if (h < 1.3) continue;
-          // Avoid placing right on Castle Ravenloft's exact footprint
-          if (Math.hypot(mx - 1058, my - 452) < 22) continue;
-          rocks.push({
-            mx, my, h,
-            sx: 0.45 + rand() * 0.95,
-            sy: 0.35 + rand() * 0.85,
-            sz: 0.45 + rand() * 0.9,
-            rot: rand() * Math.PI * 2
-          });
-        }
-      }
-
-      const rockGeo = new THREE.DodecahedronGeometry(1.0, 0);
-      const rockMat = new THREE.MeshStandardMaterial({ color: 0x4b4c54, roughness: 0.94, flatShading: true });
-      const inst = new THREE.InstancedMesh(rockGeo, rockMat, rocks.length);
-      inst.castShadow = true;
-      inst.receiveShadow = true;
-
-      const dummy = new THREE.Object3D();
-      rocks.forEach((rk, i) => {
-        const w = mapToWorld(rk.mx, rk.my);
-        dummy.position.set(w.x, rk.h - 0.15, w.z);
-        dummy.scale.set(rk.sx, rk.sy, rk.sz);
-        dummy.rotation.set(rk.rot * 0.3, rk.rot, rk.rot * 0.2);
-        dummy.updateMatrix();
-        inst.setMatrixAt(i, dummy.matrix);
-      });
-      inst.instanceMatrix.needsUpdate = true;
-      this.scene.add(inst);
-    }
-
-    // Paint the clean flat Indiana Jones dashed crimson expedition line directly onto the parchment map!
-    _paintIndianaJonesTrail(trailPoints) {
+    // Composite parchment base + Indiana Jones dashed red trail + seamless terrain-baked Fog of War!
+    // (Zero 3D fog-plane clipping seams on mountains, cliffs, or forests!)
+    _paintMapAndFog(trailPoints, revealZones, storyEvents, isDmMode, dmFogOpacity) {
       const ctx = this.liveMapCtx;
       ctx.clearRect(0, 0, 1600, 1050);
       ctx.drawImage(this.baseMapCanvas, 0, 0);
 
+      // 1. Crisp flat Indiana Jones dashed crimson ink line
       if (trailPoints && trailPoints.length > 1) {
         ctx.save();
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
-        // Subtle dark ink shadow under the red expedition line
         ctx.beginPath();
         trailPoints.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
         ctx.setLineDash([13, 9]);
@@ -1577,12 +1554,10 @@ window.BaroviaDiorama3D = (() => {
         ctx.lineWidth = 5.4;
         ctx.stroke();
 
-        // Crisp Indiana Jones crimson ink dashes
         ctx.strokeStyle = '#9c1c17';
         ctx.lineWidth = 3.4;
         ctx.stroke();
 
-        // Small crimson ink cross/dot at start & destination
         ctx.setLineDash([]);
         ctx.fillStyle = '#851612';
         const first = trailPoints[0];
@@ -1591,6 +1566,56 @@ window.BaroviaDiorama3D = (() => {
         ctx.beginPath(); ctx.arc(last[0], last[1], 5.5, 0, Math.PI * 2); ctx.fill();
         ctx.restore();
       }
+
+      // 2. Seamless Terrain-Baked Lighter Moonlit Fog of War (soft feathered cutouts!)
+      const fctx = this.fogCompositeCtx;
+      fctx.globalCompositeOperation = 'source-over';
+      fctx.clearRect(0, 0, 1600, 1050);
+      fctx.drawImage(this.fogCloudCanvas, 0, 0);
+
+      // Punch buttery-smooth feathered clearings using destination-out
+      fctx.globalCompositeOperation = 'destination-out';
+      const punch = (mx, my, rx, ry, rotDeg = 0) => {
+        fctx.save();
+        fctx.translate(mx, my);
+        if (rotDeg) fctx.rotate((rotDeg * Math.PI) / 180);
+        fctx.scale(1, ry / rx);
+        const g = fctx.createRadialGradient(0, 0, rx * 0.46, 0, 0, rx);
+        g.addColorStop(0, 'rgba(0, 0, 0, 1)');
+        g.addColorStop(0.7, 'rgba(0, 0, 0, 0.9)');
+        g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        fctx.fillStyle = g;
+        fctx.beginPath();
+        fctx.arc(0, 0, rx, 0, Math.PI * 2);
+        fctx.fill();
+        fctx.restore();
+      };
+
+      for (const z of revealZones || []) {
+        punch(z.x, z.y, z.rx * 1.24, z.ry * 1.24, z.rot || 0);
+      }
+      for (const ev of storyEvents || []) {
+        punch(ev.x, ev.y, 125, 115, 0);
+      }
+      if (trailPoints && trailPoints.length > 1) {
+        for (let i = 1; i < trailPoints.length; i++) {
+          const [ax, ay] = trailPoints[i - 1];
+          const [bx, by] = trailPoints[i];
+          const segLen = Math.hypot(bx - ax, by - ay);
+          const steps = Math.max(2, Math.ceil(segLen / 30));
+          for (let s = 0; s <= steps; s++) {
+            const t = s / steps;
+            punch(ax + (bx - ax) * t, ay + (by - ay) * t, 98, 88, 0);
+          }
+        }
+      }
+
+      // Composite feathered mist smoothly onto terrain map
+      ctx.save();
+      ctx.globalAlpha = isDmMode ? dmFogOpacity : 0.98;
+      ctx.drawImage(this.fogCompositeCanvas, 0, 0);
+      ctx.restore();
+
       this.liveMapTex.needsUpdate = true;
     }
 
@@ -1690,82 +1715,51 @@ window.BaroviaDiorama3D = (() => {
       if (inst1.instanceColor) inst1.instanceColor.needsUpdate = true;
       if (inst2.instanceColor) inst2.instanceColor.needsUpdate = true;
       if (inst3.instanceColor) inst3.instanceColor.needsUpdate = true;
+      this.treeSpots = treeSpots;
+      this.treeInstMeshes = { inst1, inst2, inst3, palette };
       this.scene.add(instTrunk, inst1, inst2, inst3);
     }
 
+    // Softly tint shrouded trees into misty-slate silhouettes so they blend organically with the fog (zero clipping!)
+    _updateShroudedForests(revealZones, storyEvents, trailPoints, isDmMode) {
+      if (!this.treeInstMeshes) return;
+      const { inst1, inst2, inst3, palette } = this.treeInstMeshes;
+      const col = new THREE.Color();
+      const mistSilCol = new THREE.Color(0x8892a0);
+
+      for (let i = 0; i < this.treeSpots.length; i++) {
+        const t = this.treeSpots[i];
+        let revealed = isDmMode || this.isPointRevealed(t.mx, t.my, revealZones, 1.24);
+        if (!revealed && storyEvents) {
+          for (const ev of storyEvents) {
+            if (Math.hypot(t.mx - ev.x, t.my - ev.y) < 120) { revealed = true; break; }
+          }
+        }
+        if (!revealed && trailPoints && trailPoints.length > 1) {
+          for (let k = 1; k < trailPoints.length; k++) {
+            if (distToSegment(t.mx, t.my, trailPoints[k - 1][0], trailPoints[k - 1][1], trailPoints[k][0], trailPoints[k][1]) < 96) {
+              revealed = true;
+              break;
+            }
+          }
+        }
+        if (revealed) {
+          col.setHex(palette[i % palette.length]);
+        } else {
+          // Soft misty silhouette blending into unexplored valley fog!
+          col.copy(mistSilCol);
+        }
+        inst1.setColorAt(i, col);
+        inst2.setColorAt(i, col);
+        inst3.setColorAt(i, col);
+      }
+      if (inst1.instanceColor) inst1.instanceColor.needsUpdate = true;
+      if (inst2.instanceColor) inst2.instanceColor.needsUpdate = true;
+      if (inst3.instanceColor) inst3.instanceColor.needsUpdate = true;
+    }
+
     _buildMistLayer() {
-      // 1. Deep Nocturnal Gothic Fog-of-War Sea (dark charcoal-indigo swirling mist, NEVER snow-white!)
-      //    Floats as a softly smoothed cloud canopy so it looks like rolling fog rather than snowdrifts,
-      //    while letting tall dark spruce crowns (3.0–4.2) peek eerily through!
-      const segX = 72;
-      const segZ = 48;
-      const fogGeo = new THREE.PlaneGeometry(WORLD_W + 4, WORLD_D + 4, segX, segZ);
-      fogGeo.rotateX(-Math.PI / 2);
-      const pos = fogGeo.attributes.position;
-      for (let i = 0; i < pos.count; i++) {
-        const wx = pos.getX(i);
-        const wz = pos.getZ(i);
-        const mx = (wx / WORLD_W + 0.5) * 1600;
-        const my = (wz / WORLD_D + 0.5) * 1050;
-        // Softly smoothed elevation + billowing wave so it never shrink-wraps sharp peaks like snow
-        const eCenter = sampleElevation(mx, my);
-        const eAvg = (
-          eCenter +
-          sampleElevation(mx + 45, my) +
-          sampleElevation(mx - 45, my) +
-          sampleElevation(mx, my + 45) +
-          sampleElevation(mx, my - 45)
-        ) / 5;
-        const baseY = Math.max(eCenter + 1.55, eAvg + 1.9);
-        pos.setY(i, baseY + Math.sin(wx * 0.09) * 0.35 + Math.cos(wz * 0.11) * 0.35);
-      }
-      fogGeo.computeVertexNormals();
-
-      this.fogCanvas = document.createElement('canvas');
-      this.fogCanvas.width = 256;
-      this.fogCanvas.height = 168;
-      this.fogCtx = this.fogCanvas.getContext('2d');
-      this.fogAlphaTex = new THREE.CanvasTexture(this.fogCanvas);
-
-      // 1:1 UV-matched lighter ethereal moonlit mist texture (matches fogAlphaTex 1:1!)
-      const cloudTexCanvas = document.createElement('canvas');
-      cloudTexCanvas.width = 512;
-      cloudTexCanvas.height = 336;
-      const cctx = cloudTexCanvas.getContext('2d');
-      cctx.fillStyle = '#aeb6c2';
-      cctx.fillRect(0, 0, 512, 336);
-      for (let i = 0; i < 180; i++) {
-        const cx = Math.random() * 512;
-        const cy = Math.random() * 336;
-        const rad = 20 + Math.random() * 54;
-        const g = cctx.createRadialGradient(cx, cy, 4, cx, cy, rad);
-        const tint = i % 3 === 0
-          ? 'rgba(234, 238, 244, 0.38)'
-          : i % 3 === 1
-            ? 'rgba(176, 184, 198, 0.34)'
-            : 'rgba(128, 138, 154, 0.32)';
-        g.addColorStop(0, tint);
-        g.addColorStop(1, 'rgba(170, 178, 192, 0)');
-        cctx.fillStyle = g;
-        cctx.beginPath();
-        cctx.arc(cx, cy, rad, 0, Math.PI * 2);
-        cctx.fill();
-      }
-      this.fogCloudMap = new THREE.CanvasTexture(cloudTexCanvas);
-
-      this.fogBlanketMat = new THREE.MeshBasicMaterial({
-        color: 0xd0d6de,
-        map: this.fogCloudMap,
-        transparent: true,
-        opacity: 0.94,
-        alphaMap: this.fogAlphaTex,
-        depthWrite: false
-      });
-
-      this.fogBlanketMesh = new THREE.Mesh(fogGeo, this.fogBlanketMat);
-      this.scene.add(this.fogBlanketMesh);
-
-      // 2. Ghostly smoky mist wisps drifting across the dark fog sea
+      // Soft, wispy atmospheric 3D cloud sprites hovering gently over unexplored lands (NO hard cutting plane!)
       const mistTextures = createMistCloudTextures();
       this.mistGroup = new THREE.Group();
       this.scene.add(this.mistGroup);
@@ -1783,14 +1777,14 @@ window.BaroviaDiorama3D = (() => {
           const matLow = new THREE.SpriteMaterial({
             map: mistTextures[texIdx],
             transparent: true,
-            opacity: 0.64,
+            opacity: 0.36,
             depthWrite: false,
-            color: 0xd4dae2
+            color: 0xd8dee6
           });
           const spLow = new THREE.Sprite(matLow);
-          const scaleLow = 30 + ((r * 7 + c * 13) % 4) * 2.2;
-          spLow.scale.set(scaleLow, scaleLow * 0.45, 1);
-          spLow.position.set(w.x, elev + 2.5 + ((c + r) % 2) * 0.35, w.z);
+          const scaleLow = 34 + ((r * 7 + c * 13) % 4) * 2.5;
+          spLow.scale.set(scaleLow, scaleLow * 0.44, 1);
+          spLow.position.set(w.x, elev + 4.4 + ((c + r) % 2) * 0.5, w.z);
           this.mistGroup.add(spLow);
 
           this.mistPuffs.push({
@@ -1799,24 +1793,24 @@ window.BaroviaDiorama3D = (() => {
             baseX: w.x,
             baseY: spLow.position.y,
             phase: (r * 1.3 + c * 0.9) % 6.28,
-            driftSpeed: 0.28,
-            driftAmp: 2.2,
-            maxOpacity: 0.64,
-            targetOpacity: 0.64
+            driftSpeed: 0.24,
+            driftAmp: 2.6,
+            maxOpacity: 0.36,
+            targetOpacity: 0.36
           });
 
           if ((r + c) % 2 === 0) {
             const matHigh = new THREE.SpriteMaterial({
               map: mistTextures[(texIdx + 1) % mistTextures.length],
               transparent: true,
-              opacity: 0.38,
+              opacity: 0.22,
               depthWrite: false,
-              color: 0xc4cedb
+              color: 0xc8d2df
             });
             const spHigh = new THREE.Sprite(matHigh);
-            const scaleHigh = scaleLow * 1.15;
+            const scaleHigh = scaleLow * 1.18;
             spHigh.scale.set(scaleHigh, scaleHigh * 0.38, 1);
-            spHigh.position.set(w.x + 2.4, elev + 4.3, w.z - 1.5);
+            spHigh.position.set(w.x + 2.4, elev + 6.4, w.z - 1.5);
             this.mistGroup.add(spHigh);
 
             this.mistPuffs.push({
@@ -1825,69 +1819,14 @@ window.BaroviaDiorama3D = (() => {
               baseX: spHigh.position.x,
               baseY: spHigh.position.y,
               phase: (r * 2.1 + c * 1.7) % 6.28,
-              driftSpeed: 0.46,
-              driftAmp: 3.4,
-              maxOpacity: 0.38,
-              targetOpacity: 0.38
+              driftSpeed: 0.38,
+              driftAmp: 3.8,
+              maxOpacity: 0.22,
+              targetOpacity: 0.22
             });
           }
         }
       }
-    }
-
-    _updateFogAlphaMap(revealZones, storyEvents, trailPoints) {
-      const ctx = this.fogCtx;
-      const cw = this.fogCanvas.width;
-      const ch = this.fogCanvas.height;
-      const sx = cw / 1600;
-      const sy = ch / 1050;
-
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, cw, ch);
-
-      const punchClearing = (mx, my, rx, ry, rotDeg = 0) => {
-        const cx = mx * sx;
-        const cy = my * sy;
-        const rrx = Math.max(8, rx * sx);
-        const rry = Math.max(8, ry * sy);
-        ctx.save();
-        ctx.translate(cx, cy);
-        if (rotDeg) ctx.rotate((rotDeg * Math.PI) / 180);
-        ctx.scale(1, rry / rrx);
-        const g = ctx.createRadialGradient(0, 0, rrx * 0.52, 0, 0, rrx);
-        g.addColorStop(0, 'rgba(0, 0, 0, 1)');
-        g.addColorStop(0.74, 'rgba(0, 0, 0, 0.92)');
-        g.addColorStop(1, 'rgba(0, 0, 0, 0)');
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(0, 0, rrx, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      };
-
-      // 1. Clear all unlocked milestone zones
-      for (const z of revealZones || []) {
-        punchClearing(z.x, z.y, z.rx * 1.22, z.ry * 1.22, z.rot || 0);
-      }
-      // 2. Clear around every unlocked story event
-      for (const ev of storyEvents || []) {
-        punchClearing(ev.x, ev.y, 120, 110, 0);
-      }
-      // 3. Clear a continuous feathered corridor along the ENTIRE unlocked story path!
-      if (trailPoints && trailPoints.length > 1) {
-        for (let i = 1; i < trailPoints.length; i++) {
-          const [ax, ay] = trailPoints[i - 1];
-          const [bx, by] = trailPoints[i];
-          const segLen = Math.hypot(bx - ax, by - ay);
-          const steps = Math.max(2, Math.ceil(segLen / 32));
-          for (let s = 0; s <= steps; s++) {
-            const t = s / steps;
-            punchClearing(ax + (bx - ax) * t, ay + (by - ay) * t, 96, 86, 0);
-          }
-        }
-      }
-      this.fogAlphaTex.needsUpdate = true;
     }
 
     _buildBokehDust() {
@@ -2189,15 +2128,16 @@ window.BaroviaDiorama3D = (() => {
         this.setWeatherMood(weatherMood);
       }
 
-      // 1. Paint the crisp flat Indiana Jones dashed crimson ink line directly on the map!
-      this._paintIndianaJonesTrail(trailPoints);
+      // 1. Paint crisp Indiana Jones dashed red line + seamless terrain-baked Fog of War!
+      this._paintMapAndFog(trailPoints, revealZones, storyEvents, isDmMode, dmFogOpacity);
 
-      // 2. Update Lighter Ethereal Mist Blanket + Billowing Clouds (clears entire unlocked story path too!)
-      this._updateFogAlphaMap(revealZones, storyEvents, trailPoints);
-      if (this.fogBlanketMat) {
-        this.fogBlanketMat.opacity = isDmMode ? dmFogOpacity : 0.94;
+      // 2. Softly tint shrouded forests into misty silhouettes & hide unvisited lakes
+      this._updateShroudedForests(revealZones, storyEvents, trailPoints, isDmMode);
+      for (const lk of this.lakeEntries) {
+        lk.mesh.visible = isDmMode || this.isPointRevealed(lk.mx, lk.my, revealZones, 1.24);
       }
 
+      // 3. Update wispy atmospheric 3D frontier mist sprites
       const dmFactor = isDmMode ? dmFogOpacity * 0.72 : 1.0;
       for (const puff of this.mistPuffs) {
         let cleared = this.isPointRevealed(puff.mx, puff.my, revealZones, 1.38);
@@ -2218,7 +2158,7 @@ window.BaroviaDiorama3D = (() => {
             }
           }
         }
-        puff.targetOpacity = cleared ? 0.0 : (puff.maxOpacity || 0.64) * dmFactor;
+        puff.targetOpacity = cleared ? 0.0 : (puff.maxOpacity || 0.36) * dmFactor;
       }
 
       // 3. Rebuild Realistic PBR 3D Gothic Landmarks (preserve shared PBR materials!)
