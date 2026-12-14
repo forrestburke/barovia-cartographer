@@ -1142,10 +1142,14 @@ window.BaroviaDiorama3D = (() => {
       this.storyEntries = [];
       this.pinEntries = [];
       this.rulerPoints = [];
-      this.weatherMood = 'moonlit'; // 'moonlit' | 'dusk' | 'storm' | 'bloodmoon'
+      this.weatherMood = 'moonlit'; // 'moonlit' | 'dusk' | 'heavyfog' | 'rain' | 'storm' | 'snow' | 'bloodmoon'
+      this.moonIllumination = 0.75; // 0.0 (New Moon) .. 1.0 (Full Moon)
       this.lightningTimer = 4;
       this.lightningFlash = 0;
       this.mistPuffs = [];
+      this.ravenFlocks = [];
+      this.smokePuffs = [];
+      this.waterfallPuffs = [];
       this.lakeEntries = [];
       this.treeSpots = [];
       this.treeInstMeshes = null;
@@ -1166,6 +1170,7 @@ window.BaroviaDiorama3D = (() => {
       this._buildDioramaTerrain();
       this._buildDenseGothicForests();
       this._buildMistLayer();
+      this._buildLivingAtmosphere();
       this._buildBokehDust();
       this._bindControls();
       this._startLoop();
@@ -1312,6 +1317,7 @@ window.BaroviaDiorama3D = (() => {
       if (this.moonSpot) {
         this.moonSpot.intensity = m.moonSpotInt ?? 0.3;
       }
+      this._applyMoonPhaseLighting();
       if (this.weatherMood !== 'storm') {
         this.lightningLight.intensity = 0;
       }
@@ -1320,18 +1326,23 @@ window.BaroviaDiorama3D = (() => {
         if (this.weatherMood === 'bloodmoon') {
           this.waterMat.color.setHex(0xc86b68);
           this.waterMat.emissive.setHex(0x2e0b0c);
+          this.waterMat.emissiveIntensity = 0.26;
         } else if (this.weatherMood === 'dusk') {
           this.waterMat.color.setHex(0xd4a47c);
           this.waterMat.emissive.setHex(0x24170e);
+          this.waterMat.emissiveIntensity = 0.24;
         } else if (this.weatherMood === 'snow') {
           this.waterMat.color.setHex(0xc2d8ec);
           this.waterMat.emissive.setHex(0x142434);
+          this.waterMat.emissiveIntensity = 0.28;
         } else if (this.weatherMood === 'storm' || this.weatherMood === 'rain') {
           this.waterMat.color.setHex(0x7c9cb5);
           this.waterMat.emissive.setHex(0x0a1622);
+          this.waterMat.emissiveIntensity = 0.18;
         } else {
           this.waterMat.color.setHex(0x9ec4dc);
           this.waterMat.emissive.setHex(0x0b1e2c);
+          this._applyMoonPhaseLighting();
         }
       }
 
@@ -1928,6 +1939,159 @@ window.BaroviaDiorama3D = (() => {
       }
     }
 
+    _applyMoonPhaseLighting() {
+      if (this.weatherMood !== 'moonlit') return;
+      const ill = Math.max(0, Math.min(1, Number(this.moonIllumination ?? 0.75)));
+      if (this.keyLight) this.keyLight.intensity = 0.86 + ill * 0.66;
+      if (this.rimLight) this.rimLight.intensity = 0.48 + ill * 0.44;
+      if (this.hemiLight) this.hemiLight.intensity = 0.32 + ill * 0.20;
+      if (this.moonSpot) this.moonSpot.intensity = 0.18 + ill * 0.72;
+      if (this.waterMat) this.waterMat.emissiveIntensity = 0.12 + ill * 0.22;
+    }
+
+    _buildLivingAtmosphere() {
+      this.livingGroup = new THREE.Group();
+      this.scene.add(this.livingGroup);
+
+      // 1. Circling Gothic Ravens (subtle slow-orbiting silhouettes above Ravenloft, Bonegrinder & Vallaki)
+      const ravenMat = new THREE.MeshBasicMaterial({ color: 0x101218, side: THREE.DoubleSide });
+      const bodyGeo = new THREE.ConeGeometry(0.11, 0.56, 4);
+      bodyGeo.rotateX(Math.PI / 2);
+      const wingGeo = new THREE.PlaneGeometry(0.62, 0.22);
+      wingGeo.translate(0.31, 0, 0);
+
+      const flockSpecs = [
+        { locId: 'castle-ravenloft', mx: 1058, my: 452, count: 5, minR: 4.2, maxR: 7.4, alt: 8.6 },
+        { locId: 'old-bonegrinder', mx: 882, my: 462, count: 2, minR: 3.0, maxR: 4.5, alt: 5.4 },
+        { locId: 'vallaki', mx: 718, my: 404, count: 2, minR: 4.2, maxR: 5.8, alt: 5.8 }
+      ];
+
+      for (const spec of flockSpecs) {
+        const center = mapToWorld(spec.mx, spec.my);
+        const baseH = sampleElevation(spec.mx, spec.my);
+        const flockGroup = new THREE.Group();
+        this.livingGroup.add(flockGroup);
+        const birds = [];
+
+        for (let i = 0; i < spec.count; i++) {
+          const bird = new THREE.Group();
+          const body = new THREE.Mesh(bodyGeo, ravenMat);
+          const wingL = new THREE.Mesh(wingGeo, ravenMat);
+          const wingR = new THREE.Mesh(wingGeo, ravenMat);
+          wingR.scale.x = -1;
+          wingL.rotation.x = Math.PI / 2;
+          wingR.rotation.x = Math.PI / 2;
+          bird.add(body, wingL, wingR);
+          flockGroup.add(bird);
+
+          const frac = spec.count > 1 ? i / (spec.count - 1) : 0.5;
+          birds.push({
+            group: bird,
+            wingL,
+            wingR,
+            cx: center.x,
+            cz: center.z,
+            baseY: baseH + spec.alt + (i % 3) * 0.85,
+            radius: spec.minR + frac * (spec.maxR - spec.minR),
+            ecc: 0.78 + (i % 2) * 0.16,
+            speed: (0.28 + (i % 3) * 0.055) * (i % 2 === 0 ? 1 : -1),
+            phase: (i / spec.count) * Math.PI * 2 + spec.mx * 0.01,
+            flapPhase: i * 1.9
+          });
+        }
+        this.ravenFlocks.push({ group: flockGroup, locId: spec.locId, mx: spec.mx, my: spec.my, birds });
+      }
+
+      // 2. Soft Radial Smoke / Waterfall Spray Texture (shared 64x64 canvas, tiny RAM!)
+      const sc = document.createElement('canvas');
+      sc.width = 64;
+      sc.height = 64;
+      const sctx = sc.getContext('2d');
+      const sg = sctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+      sg.addColorStop(0, 'rgba(225, 232, 240, 0.72)');
+      sg.addColorStop(0.5, 'rgba(182, 192, 206, 0.34)');
+      sg.addColorStop(1, 'rgba(140, 150, 165, 0)');
+      sctx.fillStyle = sg;
+      sctx.fillRect(0, 0, 64, 64);
+      const wispTex = new THREE.CanvasTexture(sc);
+
+      // Gentle Chimney & Campfire Smoke Wisps at revealed settlements
+      const smokeEmitters = [
+        { locId: 'village-of-barovia', mx: 1365, my: 558, count: 4, color: 0xbcc4ce, maxOp: 0.28, rise: 3.4, scale: 1.5, offY: 1.4 },
+        { locId: 'tser-pool', mx: 1138, my: 632, count: 5, color: 0xd8c8b4, maxOp: 0.34, rise: 3.8, scale: 1.4, offY: 0.6 },
+        { locId: 'old-bonegrinder', mx: 882, my: 462, count: 3, color: 0xb0b8c4, maxOp: 0.26, rise: 3.2, scale: 1.35, offY: 2.3 },
+        { locId: 'vallaki', mx: 718, my: 404, count: 5, color: 0xc2cad4, maxOp: 0.28, rise: 3.6, scale: 1.55, offY: 1.6 },
+        { locId: 'krezk', mx: 196, my: 452, count: 4, color: 0xc0c8d2, maxOp: 0.26, rise: 3.2, scale: 1.4, offY: 1.5 }
+      ];
+
+      for (const em of smokeEmitters) {
+        const w = mapToWorld(em.mx, em.my);
+        const h = sampleElevation(em.mx, em.my);
+        for (let i = 0; i < em.count; i++) {
+          const mat = new THREE.SpriteMaterial({
+            map: wispTex,
+            color: em.color,
+            transparent: true,
+            opacity: 0,
+            depthWrite: false
+          });
+          const sp = new THREE.Sprite(mat);
+          this.livingGroup.add(sp);
+          this.smokePuffs.push({
+            sprite: sp,
+            locId: em.locId,
+            mx: em.mx,
+            my: em.my,
+            baseX: w.x + ((i % 3) - 1) * 0.55,
+            baseY: h + em.offY,
+            baseZ: w.z + (((i + 1) % 3) - 1) * 0.45,
+            phase: i / em.count,
+            speed: 0.13 + (i % 2) * 0.025,
+            rise: em.rise,
+            baseScale: em.scale,
+            maxOp: em.maxOp,
+            active: false
+          });
+        }
+      }
+
+      // 3. Tser Falls Waterfall Spray & Gorge Mist Plume (where River Ivlis plunges into Tser Pool)
+      const fallsPts = [
+        { mx: 1094, my: 540 },
+        { mx: 1106, my: 554 }
+      ];
+      for (let k = 0; k < fallsPts.length; k++) {
+        const fp = fallsPts[k];
+        const w = mapToWorld(fp.mx, fp.my);
+        const h = sampleElevation(fp.mx, fp.my);
+        for (let i = 0; i < 4; i++) {
+          const mat = new THREE.SpriteMaterial({
+            map: wispTex,
+            color: 0xd6e6f2,
+            transparent: true,
+            opacity: 0,
+            depthWrite: false
+          });
+          const sp = new THREE.Sprite(mat);
+          this.livingGroup.add(sp);
+          this.waterfallPuffs.push({
+            sprite: sp,
+            mx: fp.mx,
+            my: fp.my,
+            baseX: w.x + (i - 1.5) * 0.45,
+            baseY: h + 0.35,
+            baseZ: w.z + (k - 0.5) * 0.5,
+            phase: (i * 0.25 + k * 0.13) % 1,
+            speed: 0.22 + (i % 2) * 0.04,
+            rise: 2.3,
+            baseScale: 2.4,
+            maxOp: 0.36,
+            active: false
+          });
+        }
+      }
+    }
+
     _buildBokehDust() {
       // 1. Soft particle system for Snow, Blood Moon Embers, Heavy Fog & Moonlight Motes (320 particles)
       const count = 320;
@@ -2340,6 +2504,7 @@ window.BaroviaDiorama3D = (() => {
         isDmMode,
         dmFogOpacity,
         weatherMood,
+        moonIllumination,
         revealZones,
         unlockedLocationIds,
         rumoredLocationIds,
@@ -2348,8 +2513,13 @@ window.BaroviaDiorama3D = (() => {
         pins
       } = viewState;
 
+      if (typeof moonIllumination === 'number') {
+        this.moonIllumination = moonIllumination;
+      }
       if (weatherMood && weatherMood !== this.weatherMood) {
         this.setWeatherMood(weatherMood);
+      } else {
+        this._applyMoonPhaseLighting();
       }
 
       // 1. Paint crisp Indiana Jones dashed red line + seamless terrain-baked Fog of War!
@@ -2357,6 +2527,25 @@ window.BaroviaDiorama3D = (() => {
 
       // 2. Softly tint shrouded forests into misty silhouettes
       this._updateShroudedForests(revealZones, storyEvents, trailPoints, isDmMode);
+
+      // 2b. Sync living gothic atmosphere visibility with Fog of War (ravens, chimney smoke, Tser Falls mist)
+      const isSiteVisible = (locId, mx, my) => {
+        if (isDmMode) return true;
+        if (locId && unlockedLocationIds && unlockedLocationIds.has(locId)) return true;
+        if (locId && rumoredLocationIds && rumoredLocationIds.has(locId)) return true;
+        return this.isPointRevealed(mx, my, revealZones, 1.24);
+      };
+      for (const fl of this.ravenFlocks) {
+        fl.group.visible = isSiteVisible(fl.locId, fl.mx, fl.my);
+      }
+      for (const sp of this.smokePuffs) {
+        sp.active = isSiteVisible(sp.locId, sp.mx, sp.my);
+        if (!sp.active) sp.sprite.visible = false;
+      }
+      for (const wp of this.waterfallPuffs) {
+        wp.active = isDmMode || this.isPointRevealed(wp.mx, wp.my, revealZones, 1.28);
+        if (!wp.active) wp.sprite.visible = false;
+      }
 
       // 3. Update wispy atmospheric 3D frontier mist sprites
       const dmFactor = isDmMode ? dmFogOpacity * 0.72 : 1.0;
@@ -2595,6 +2784,59 @@ window.BaroviaDiorama3D = (() => {
         // Animate shimmering moonlit lake & river water ripples
         if (this.waterUniforms) {
           this.waterUniforms.uTime.value = t;
+        }
+
+        // Animate subtle circling gothic ravens (slow orbit + gentle wingbeats & glides)
+        for (const fl of this.ravenFlocks) {
+          if (!fl.group.visible) continue;
+          for (const b of fl.birds) {
+            const ang = t * b.speed + b.phase;
+            const nx = b.cx + Math.cos(ang) * b.radius;
+            const nz = b.cz + Math.sin(ang) * (b.radius * b.ecc);
+            const ny = b.baseY + Math.sin(t * 0.75 + b.phase) * 0.45;
+            const vx = -Math.sin(ang) * b.speed * b.radius;
+            const vz = Math.cos(ang) * b.speed * (b.radius * b.ecc);
+            b.group.position.set(nx, ny, nz);
+            b.group.rotation.y = Math.atan2(vx, vz);
+            b.group.rotation.z = b.speed > 0 ? 0.22 : -0.22; // gentle bank into orbit
+            // Alternate slow flaps with calm glides
+            const glideGate = Math.max(0, Math.sin(t * 0.9 + b.flapPhase));
+            const flap = Math.sin(t * 7.8 + b.flapPhase) * 0.58 * glideGate + 0.14;
+            b.wingL.rotation.z = flap;
+            b.wingR.rotation.z = -flap;
+          }
+        }
+
+        // Animate gentle chimney/campfire smoke wisps
+        for (const sp of this.smokePuffs) {
+          if (!sp.active) continue;
+          sp.sprite.visible = true;
+          const life = (t * sp.speed + sp.phase) % 1;
+          const fade = Math.sin(life * Math.PI);
+          sp.sprite.material.opacity = sp.maxOp * fade;
+          const s = sp.baseScale * (0.55 + life * 1.45);
+          sp.sprite.scale.set(s, s * 0.9, 1);
+          sp.sprite.position.set(
+            sp.baseX + life * 1.85 + Math.sin(t * 0.9 + sp.phase * 6.28) * 0.28,
+            sp.baseY + life * sp.rise,
+            sp.baseZ + Math.cos(t * 0.7 + sp.phase * 6.28) * 0.22
+          );
+        }
+
+        // Animate Tser Falls waterfall spray & gorge mist
+        for (const wp of this.waterfallPuffs) {
+          if (!wp.active) continue;
+          wp.sprite.visible = true;
+          const life = (t * wp.speed + wp.phase) % 1;
+          const fade = Math.sin(life * Math.PI);
+          wp.sprite.material.opacity = wp.maxOp * fade;
+          const s = wp.baseScale * (0.65 + life * 1.15);
+          wp.sprite.scale.set(s, s * 0.62, 1);
+          wp.sprite.position.set(
+            wp.baseX + Math.sin(t * 1.1 + wp.phase * 6.28) * 0.35 + life * 0.75,
+            wp.baseY + life * wp.rise,
+            wp.baseZ + life * 0.45
+          );
         }
 
         // Gently flicker off-frame study tallow candlelights

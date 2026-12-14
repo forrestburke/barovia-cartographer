@@ -52,13 +52,16 @@ window.RELOADED_TIMELINE = (() => {
       moonIcon = '🌘';
     }
 
+    const moonIllumination = 0.5 * (1 - Math.cos((lunarAge / 28) * Math.PI * 2));
+
     return {
       day: d,
       month: MONTHS[monthIdx].name,
       dateNum: offset,
       formatted: `${MONTHS[monthIdx].name} ${offset}`,
       moonPhase,
-      moonIcon
+      moonIcon,
+      moonIllumination
     };
   }
 

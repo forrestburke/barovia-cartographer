@@ -158,12 +158,23 @@
     }
   }
 
+  let lastCloudScrubDay = null;
+
   function saveState(skipCloud = false) {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch (_) {}
     if (!skipCloud && window.BaroviaCloudSync) {
-      window.BaroviaCloudSync.pushState(state);
+      if (state.mode === 'dm') {
+        lastCloudScrubDay = state.scrubDay;
+        window.BaroviaCloudSync.pushState(state);
+      } else {
+        // Collaborative Cartographer: sync player pins, Tarokka & notes without overwriting shared campaign day
+        window.BaroviaCloudSync.pushState({
+          ...state,
+          scrubDay: lastCloudScrubDay ?? state.scrubDay
+        });
+      }
     }
   }
 
@@ -278,6 +289,7 @@
       isDmMode: state.mode === 'dm',
       dmFogOpacity: state.dmFogOpacity,
       weatherMood: state.weatherMood || 'moonlit',
+      moonIllumination: TIMELINE.getBarovianDate(currentDay).moonIllumination,
       currentDay,
       maxDay,
       activeMilestones: reachedBySelectedDay,
@@ -636,7 +648,7 @@
           state.unlockedMilestones = TIMELINE.MILESTONES.slice(0, idx + 1).map((x) => x.id);
         }
         state.scrubDay = mDay;
-        saveState();
+        saveState(!view.isDmMode); // Player timeline clicks stay local; DM clicks sync to cloud
         renderAll();
         if (m.partyPos) diorama.focusOnMapPoint(m.partyPos.x, m.partyPos.y, 44);
       });
@@ -1243,7 +1255,7 @@
 
   dom.timelineSlider.addEventListener('input', () => {
     state.scrubDay = parseInt(dom.timelineSlider.value, 10) || 1;
-    saveState();
+    saveState(state.mode !== 'dm'); // Player scrubbing stays local to their screen
     renderAll();
   });
 
@@ -1325,9 +1337,16 @@
       onRemoteState(remoteData) {
         const defaults = createDefaultState();
         const currentMode = state.mode;
+        const prevCloudDay = lastCloudScrubDay;
+        const incomingDay = typeof remoteData.scrubDay === 'number' ? remoteData.scrubDay : defaults.scrubDay;
+        lastCloudScrubDay = incomingDay;
+        // Keep a solo player's local scrubbed day if the DM didn't change the campaign day
+        const keepLocalScrub = currentMode !== 'dm' && prevCloudDay !== null && prevCloudDay === incomingDay;
+        const preservedScrubDay = keepLocalScrub ? state.scrubDay : incomingDay;
         state = {
           ...defaults,
           ...remoteData,
+          scrubDay: preservedScrubDay,
           mode: currentMode, // Never let remote sync kick DM out of DM mode or put players into DM mode
           milestoneDays: { ...defaults.milestoneDays, ...(remoteData.milestoneDays || {}) },
           tarokka: { ...defaults.tarokka, ...(remoteData.tarokka || {}) },
