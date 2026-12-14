@@ -1727,37 +1727,34 @@ window.BaroviaDiorama3D = (() => {
       this.fogCtx = this.fogCanvas.getContext('2d');
       this.fogAlphaTex = new THREE.CanvasTexture(this.fogCanvas);
 
-      // Deep dark-slate & moody smoky swirling mist texture (dark void + ghostly silver-blue wisps!)
+      // 1:1 UV-matched dark swirling gothic mist texture (matches fogAlphaTex 1:1 so reveal cutouts NEVER shift!)
       const cloudTexCanvas = document.createElement('canvas');
-      cloudTexCanvas.width = 256;
-      cloudTexCanvas.height = 256;
+      cloudTexCanvas.width = 512;
+      cloudTexCanvas.height = 336;
       const cctx = cloudTexCanvas.getContext('2d');
-      cctx.fillStyle = '#1d222c';
-      cctx.fillRect(0, 0, 256, 256);
-      for (let i = 0; i < 120; i++) {
-        const cx = Math.random() * 256;
-        const cy = Math.random() * 256;
-        const rad = 22 + Math.random() * 54;
+      cctx.fillStyle = '#1b202a';
+      cctx.fillRect(0, 0, 512, 336);
+      for (let i = 0; i < 180; i++) {
+        const cx = Math.random() * 512;
+        const cy = Math.random() * 336;
+        const rad = 20 + Math.random() * 54;
         const g = cctx.createRadialGradient(cx, cy, 4, cx, cy, rad);
         const tint = i % 4 === 0
-          ? 'rgba(92, 106, 128, 0.34)'
+          ? 'rgba(104, 118, 140, 0.32)'
           : i % 4 === 1
-            ? 'rgba(54, 64, 82, 0.42)'
-            : 'rgba(18, 21, 29, 0.52)';
+            ? 'rgba(56, 66, 84, 0.42)'
+            : 'rgba(16, 19, 27, 0.52)';
         g.addColorStop(0, tint);
-        g.addColorStop(1, 'rgba(24, 28, 38, 0)');
+        g.addColorStop(1, 'rgba(22, 26, 36, 0)');
         cctx.fillStyle = g;
         cctx.beginPath();
         cctx.arc(cx, cy, rad, 0, Math.PI * 2);
         cctx.fill();
       }
       this.fogCloudMap = new THREE.CanvasTexture(cloudTexCanvas);
-      this.fogCloudMap.wrapS = THREE.RepeatWrapping;
-      this.fogCloudMap.wrapT = THREE.RepeatWrapping;
-      this.fogCloudMap.repeat.set(4.5, 3);
 
       this.fogBlanketMat = new THREE.MeshBasicMaterial({
-        color: 0x7b889c,
+        color: 0x8d9bb0,
         map: this.fogCloudMap,
         transparent: true,
         opacity: 0.96,
@@ -2354,12 +2351,6 @@ window.BaroviaDiorama3D = (() => {
             puff.sprite.position.x = puff.baseX + Math.sin(t * spd + puff.phase) * amp;
             puff.sprite.position.y = puff.baseY + Math.cos(t * (spd * 1.2) + puff.phase) * 0.4;
           }
-        }
-
-        // Slowly drift the marbled cloud texture across the opaque Fog of War blanket!
-        if (this.fogCloudMap) {
-          this.fogCloudMap.offset.x = (t * 0.008) % 1;
-          this.fogCloudMap.offset.y = (t * 0.004) % 1;
         }
 
         // Animate shimmering moonlit lake water ripples
