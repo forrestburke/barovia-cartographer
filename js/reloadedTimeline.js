@@ -190,7 +190,7 @@ window.RELOADED_TIMELINE = (() => {
         },
         {
           id: 'arc-c-2',
-          title: 'River Ivlis Crossroads (Stirges & Strahd)',
+          title: 'River Ivlis Crossroads (Strix & Strahd)',
           locations: ['ivlis-crossroads'],
           storyEventIds: ['evt-crossroads-stirges', 'evt-first-strahd'],
           partyPos: { x: 1218, y: 572 },
@@ -744,11 +744,11 @@ window.RELOADED_TIMELINE = (() => {
       id: 'evt-crossroads-stirges',
       milestoneId: 'arc-c',
       animType: 'stirges',
-      title: 'Stirge Ambush at the Crossroads',
+      title: 'Strix Ambush at the Crossroads',
       subtitle: 'Swarm Beneath the River Ivlis Gallows',
       x: 1196,
       y: 604,
-      lore: 'Near the creaking gallows of the River Ivlis Crossroads, a chittering swarm of stirges descended from the dead branches.'
+      lore: 'Near the creaking gallows of the River Ivlis Crossroads, a chittering flock of strix descended from the dead branches.'
     },
     {
       id: 'evt-first-strahd',
