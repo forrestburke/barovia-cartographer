@@ -14,7 +14,7 @@ rules_version = '2';
 // Fields (all required, strict allowlist):
 //   - version: int (1..1000) - schema version
 //   - dmFogOpacity: number (0..1) - DM fog-of-war overlay opacity
-//   - weatherMood: string (max 24 chars, enum: 'moonlit' | 'dusk' | 'storm' | 'bloodmoon')
+//   - weatherMood: string (max 24 chars, enum: 'moonlit' | 'dusk' | 'heavyfog' | 'rain' | 'storm' | 'snow' | 'bloodmoon')
 //   - unlockedMilestones: list (max 40 items) - unlocked story arc IDs
 //   - unlockedSubStops: list (max 80 items) - unlocked mid-arc sub-stop IDs
 //   - rumoredLocations: list (max 40 items) - rumored location IDs
@@ -60,7 +60,7 @@ service cloud.firestore {
     function isValidWeatherMood(mood) {
       return mood is string &&
              mood.size() <= 24 &&
-             mood in ['moonlit', 'dusk', 'storm', 'bloodmoon'];
+             mood in ['moonlit', 'dusk', 'heavyfog', 'rain', 'storm', 'snow', 'bloodmoon'];
     }
 
     // Validate updatedAt is either a non-negative integer or a Firestore timestamp

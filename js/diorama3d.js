@@ -1253,26 +1253,37 @@ window.BaroviaDiorama3D = (() => {
         moonlit: {
           bg: 0x0c0b0f, fog: 0x0e0d12, fogDensity: 0.0034,
           hemiSky: 0x889eb8, hemiGround: 0x261d17, hemiInt: 0.58,
-          keyCol: 0xedd6b4, keyInt: 1.38, rimCol: 0x52749e, rimInt: 0.68,
-          mistCol: 0xd0d6de
+          keyCol: 0xedd6b4, keyInt: 1.38, rimCol: 0x52749e, rimInt: 0.68
         },
         dusk: {
           bg: 0x1a1310, fog: 0x1e1612, fogDensity: 0.0031,
           hemiSky: 0xd49c74, hemiGround: 0x332218, hemiInt: 0.66,
-          keyCol: 0xffc082, keyInt: 1.38, rimCol: 0x7c5c6e, rimInt: 0.55,
-          mistCol: 0xd9cbbd
+          keyCol: 0xffc082, keyInt: 1.38, rimCol: 0x7c5c6e, rimInt: 0.55
+        },
+        heavyfog: {
+          bg: 0x191d24, fog: 0x222832, fogDensity: 0.0082,
+          hemiSky: 0x8b95a6, hemiGround: 0x2a2e36, hemiInt: 0.68,
+          keyCol: 0xbcc4d0, keyInt: 0.82, rimCol: 0x6c7a8e, rimInt: 0.55
+        },
+        rain: {
+          bg: 0x0b0e14, fog: 0x10151e, fogDensity: 0.0046,
+          hemiSky: 0x6a7d96, hemiGround: 0x1c2028, hemiInt: 0.52,
+          keyCol: 0xb8c8dc, keyInt: 0.96, rimCol: 0x4b688a, rimInt: 0.64
         },
         storm: {
-          bg: 0x07090e, fog: 0x0a0d14, fogDensity: 0.0044,
-          hemiSky: 0x52647d, hemiGround: 0x161920, hemiInt: 0.44,
-          keyCol: 0xa2b8d4, keyInt: 0.98, rimCol: 0x416085, rimInt: 0.78,
-          mistCol: 0xa8b4c4
+          bg: 0x06080d, fog: 0x090c14, fogDensity: 0.0052,
+          hemiSky: 0x4c5e78, hemiGround: 0x14171e, hemiInt: 0.42,
+          keyCol: 0x9cb2cf, keyInt: 0.88, rimCol: 0x3e5c82, rimInt: 0.82
+        },
+        snow: {
+          bg: 0x12161f, fog: 0x181e2a, fogDensity: 0.0048,
+          hemiSky: 0xb4c4dc, hemiGround: 0x2c323d, hemiInt: 0.72,
+          keyCol: 0xdce6f5, keyInt: 1.15, rimCol: 0x7b98be, rimInt: 0.74
         },
         bloodmoon: {
           bg: 0x140709, fog: 0x1a090c, fogDensity: 0.0038,
           hemiSky: 0xb84a4a, hemiGround: 0x241010, hemiInt: 0.54,
-          keyCol: 0xff9284, keyInt: 1.24, rimCol: 0xa82626, rimInt: 0.85,
-          mistCol: 0xc9a8ac
+          keyCol: 0xff9284, keyInt: 1.24, rimCol: 0xa82626, rimInt: 0.85
         }
       };
       const m = moods[this.weatherMood] || moods.moonlit;
@@ -1286,30 +1297,38 @@ window.BaroviaDiorama3D = (() => {
       this.keyLight.intensity = m.keyInt;
       this.rimLight.color.setHex(m.rimCol);
       this.rimLight.intensity = m.rimInt;
-      if (this.fogBlanketMat) {
-        this.fogBlanketMat.color.setHex(m.mistCol);
-      }
       if (this.weatherMood !== 'storm') {
         this.lightningLight.intensity = 0;
       }
-      // Update 3D falling weather particle appearance per mood
-      if (this.weatherPointsMat) {
-        if (this.weatherMood === 'storm') {
-          this.weatherPointsMat.color.setHex(0xb8cee8);
-          this.weatherPointsMat.opacity = 0.62;
-          this.weatherPointsMat.size = 1.6;
+
+      // Toggle real 3D rain-streak LineSegments vs soft particle system
+      const isRainy = this.weatherMood === 'rain' || this.weatherMood === 'storm';
+      if (this.rainLines) {
+        this.rainLines.visible = isRainy;
+        this.rainMat.opacity = this.weatherMood === 'storm' ? 0.48 : 0.34;
+      }
+      if (this.weatherPoints && this.weatherPointsMat) {
+        this.weatherPoints.visible = !isRainy;
+        if (this.weatherMood === 'snow') {
+          this.weatherPointsMat.color.setHex(0xe8f0fa);
+          this.weatherPointsMat.opacity = 0.78;
+          this.weatherPointsMat.size = 1.65;
         } else if (this.weatherMood === 'bloodmoon') {
           this.weatherPointsMat.color.setHex(0xe85642);
-          this.weatherPointsMat.opacity = 0.72;
-          this.weatherPointsMat.size = 2.1;
+          this.weatherPointsMat.opacity = 0.74;
+          this.weatherPointsMat.size = 2.0;
+        } else if (this.weatherMood === 'heavyfog') {
+          this.weatherPointsMat.color.setHex(0xc8d0dc);
+          this.weatherPointsMat.opacity = 0.36;
+          this.weatherPointsMat.size = 3.6;
         } else if (this.weatherMood === 'dusk') {
           this.weatherPointsMat.color.setHex(0xf2c98a);
-          this.weatherPointsMat.opacity = 0.44;
-          this.weatherPointsMat.size = 1.9;
+          this.weatherPointsMat.opacity = 0.42;
+          this.weatherPointsMat.size = 1.8;
         } else {
           this.weatherPointsMat.color.setHex(0xd6e0ec);
-          this.weatherPointsMat.opacity = 0.42;
-          this.weatherPointsMat.size = 1.7;
+          this.weatherPointsMat.opacity = 0.34;
+          this.weatherPointsMat.size = 1.5;
         }
       }
     }
@@ -1846,27 +1865,59 @@ window.BaroviaDiorama3D = (() => {
     }
 
     _buildBokehDust() {
-      // Weather-reactive 3D atmospheric particle system (220 particles: rain / embers / snow / mist motes)
-      const count = 220;
+      // 1. Soft particle system for Snow, Blood Moon Embers, Heavy Fog & Moonlight Motes (320 particles)
+      const count = 320;
       const positions = new Float32Array(count * 3);
+      this.particleSeeds = new Float32Array(count);
       for (let i = 0; i < count; i++) {
         positions[i * 3] = (Math.random() - 0.5) * (WORLD_W + 10);
-        positions[i * 3 + 1] = 2 + Math.random() * 44;
+        positions[i * 3 + 1] = 2 + Math.random() * 48;
         positions[i * 3 + 2] = (Math.random() - 0.5) * (WORLD_D + 10);
+        this.particleSeeds[i] = Math.random() * Math.PI * 2;
       }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
       this.weatherPointsMat = new THREE.PointsMaterial({
-        size: 1.7,
+        size: 1.5,
         map: createBokehTexture(),
         color: 0xd6e0ec,
         transparent: true,
-        opacity: 0.42,
+        opacity: 0.34,
         depthWrite: false,
         blending: THREE.AdditiveBlending
       });
       this.weatherPoints = new THREE.Points(geo, this.weatherPointsMat);
       this.scene.add(this.weatherPoints);
+
+      // 2. Real 3D Slanted Rain-Streak LineSegments (440 crisp falling rain streaks for Rain & Storm!)
+      const rainCount = 440;
+      const rainPos = new Float32Array(rainCount * 6);
+      this.rainData = [];
+      for (let i = 0; i < rainCount; i++) {
+        const x = (Math.random() - 0.5) * (WORLD_W + 10);
+        const y = 2 + Math.random() * 52;
+        const z = (Math.random() - 0.5) * (WORLD_D + 10);
+        const spd = 48 + Math.random() * 24;
+        const len = 2.6 + Math.random() * 1.6;
+        this.rainData.push({ x, y, z, spd, len });
+        rainPos[i * 6] = x;
+        rainPos[i * 6 + 1] = y;
+        rainPos[i * 6 + 2] = z;
+        rainPos[i * 6 + 3] = x - 0.55;
+        rainPos[i * 6 + 4] = y - len;
+        rainPos[i * 6 + 5] = z;
+      }
+      const rainGeo = new THREE.BufferGeometry();
+      rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
+      this.rainMat = new THREE.LineBasicMaterial({
+        color: 0xbcd2ea,
+        transparent: true,
+        opacity: 0.38,
+        depthWrite: false
+      });
+      this.rainLines = new THREE.LineSegments(rainGeo, this.rainMat);
+      this.rainLines.visible = false;
+      this.scene.add(this.rainLines);
     }
 
     _bindControls() {
@@ -2492,38 +2543,87 @@ window.BaroviaDiorama3D = (() => {
           this.studyCandleR.intensity = 0.68 + Math.cos(t * 6.8) * 0.08 + Math.sin(t * 12.1) * 0.04;
         }
 
-        // Animate weather-reactive 3D particles (rain in Storm, rising embers in Blood Moon, snow/mist in Moonlit)
-        if (this.weatherPoints) {
-          const posArr = this.weatherPoints.geometry.attributes.position.array;
+        // Animate real 3D diagonal rain streaks (Rain & Storm modes)
+        if (this.rainLines && this.rainLines.visible && this.rainData) {
           const isStorm = this.weatherMood === 'storm';
-          const isBlood = this.weatherMood === 'bloodmoon';
-          const vy = isStorm ? -38 * dt : isBlood ? 4.2 * dt : -2.2 * dt;
-          const vx = isStorm ? -10 * dt : Math.sin(t * 0.4) * 1.4 * dt;
+          const windX = isStorm ? -18 : -6.5;
+          const speedMult = isStorm ? 1.35 : 0.85;
+          const slant = isStorm ? 1.15 : 0.42;
+          const rArr = this.rainLines.geometry.attributes.position.array;
           const hw = WORLD_W * 0.52;
           const hd = WORLD_D * 0.52;
-          for (let i = 0; i < posArr.length; i += 3) {
-            posArr[i] += vx;
-            posArr[i + 1] += vy;
-            if (posArr[i + 1] < 1) posArr[i + 1] = 44;
-            if (posArr[i + 1] > 46) posArr[i + 1] = 2;
+          for (let i = 0; i < this.rainData.length; i++) {
+            const drop = this.rainData[i];
+            drop.x += windX * dt;
+            drop.y -= drop.spd * speedMult * dt;
+            if (drop.y < 1) {
+              drop.y = 48 + Math.random() * 8;
+              drop.x = (Math.random() - 0.5) * (WORLD_W + 10);
+              drop.z = (Math.random() - 0.5) * (WORLD_D + 10);
+            }
+            if (drop.x < -hw) drop.x = hw;
+            const idx = i * 6;
+            rArr[idx] = drop.x;
+            rArr[idx + 1] = drop.y;
+            rArr[idx + 2] = drop.z;
+            rArr[idx + 3] = drop.x - slant;
+            rArr[idx + 4] = drop.y - drop.len * (isStorm ? 1.3 : 0.95);
+            rArr[idx + 5] = drop.z;
+          }
+          this.rainLines.geometry.attributes.position.needsUpdate = true;
+        }
+
+        // Animate fluttering Snow, rising Blood Moon Embers, Heavy Fog wisps & Moonlight Motes
+        if (this.weatherPoints && this.weatherPoints.visible) {
+          const posArr = this.weatherPoints.geometry.attributes.position.array;
+          const isSnow = this.weatherMood === 'snow';
+          const isBlood = this.weatherMood === 'bloodmoon';
+          const isFog = this.weatherMood === 'heavyfog';
+          const hw = WORLD_W * 0.52;
+          const hd = WORLD_D * 0.52;
+          for (let i = 0, pIdx = 0; i < posArr.length; i += 3, pIdx++) {
+            const seed = this.particleSeeds ? this.particleSeeds[pIdx] : pIdx;
+            if (isSnow) {
+              posArr[i] += Math.sin(t * 1.4 + seed) * 3.8 * dt - 2.2 * dt;
+              posArr[i + 1] -= (5.2 + (seed % 2.4)) * dt;
+              posArr[i + 2] += Math.cos(t * 1.1 + seed) * 2.2 * dt;
+            } else if (isBlood) {
+              posArr[i] += Math.sin(t * 1.6 + seed) * 2.4 * dt;
+              posArr[i + 1] += (3.8 + (seed % 2.0)) * dt;
+              posArr[i + 2] += Math.cos(t * 1.2 + seed) * 1.8 * dt;
+            } else if (isFog) {
+              posArr[i] += 2.6 * dt;
+              posArr[i + 1] += Math.sin(t * 0.6 + seed) * 0.6 * dt;
+            } else {
+              posArr[i] += Math.sin(t * 0.4 + seed) * 1.2 * dt;
+              posArr[i + 1] -= 1.6 * dt;
+            }
+            if (posArr[i + 1] < 1) posArr[i + 1] = 48;
+            if (posArr[i + 1] > 50) posArr[i + 1] = 2;
             if (posArr[i] < -hw) posArr[i] = hw;
             if (posArr[i] > hw) posArr[i] = -hw;
             if (posArr[i + 2] < -hd) posArr[i + 2] = hd;
+            if (posArr[i + 2] > hd) posArr[i + 2] = -hd;
           }
           this.weatherPoints.geometry.attributes.position.needsUpdate = true;
         }
 
-        // Occasional distant lightning flash over Barovia in Thunderstorm mood (triggers synced thunder!)
+        // Realistic double-strike lightning flash in Thunderstorm mood (triggers synced rolling thunder!)
         if (this.weatherMood === 'storm') {
           this.lightningTimer -= dt;
           if (this.lightningTimer <= 0) {
-            this.lightningFlash = 3.2;
-            this.lightningTimer = 4.5 + Math.random() * 6.5;
+            this.lightningFlash = 4.2;
+            this.lightningSubFlash = 0.22; // Second bright strike 220ms later!
+            this.lightningTimer = 4.2 + Math.random() * 6.0;
             if (this.callbacks.onLightningFlash) this.callbacks.onLightningFlash();
+          }
+          if (this.lightningSubFlash > 0) {
+            this.lightningSubFlash -= dt;
+            if (this.lightningSubFlash <= 0) this.lightningFlash = 3.4;
           }
           if (this.lightningFlash > 0) {
             this.lightningLight.intensity = this.lightningFlash;
-            this.lightningFlash = Math.max(0, this.lightningFlash - dt * 14);
+            this.lightningFlash = Math.max(0, this.lightningFlash - dt * 18);
           } else {
             this.lightningLight.intensity = 0;
           }

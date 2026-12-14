@@ -14,7 +14,7 @@ window.BaroviaCloudSync = (() => {
     messagingSenderId: '273514918321'
   };
 
-  const VALID_MOODS = ['moonlit', 'dusk', 'storm', 'bloodmoon'];
+  const VALID_MOODS = ['moonlit', 'dusk', 'heavyfog', 'rain', 'storm', 'snow', 'bloodmoon'];
   let db = null;
   let docRef = null;
   let saveTimer = null;

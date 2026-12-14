@@ -90,11 +90,19 @@ window.GothicSoundscape = (() => {
     if (!ctx || !windGain || !rainGain) return;
     const now = ctx.currentTime;
     const isStorm = currentMood === 'storm';
+    const isRain = currentMood === 'rain';
+    const isSnow = currentMood === 'snow';
+    const isFog = currentMood === 'heavyfog';
     const isBlood = currentMood === 'bloodmoon';
-    windGain.gain.setTargetAtTime(isStorm ? 0.34 : isBlood ? 0.26 : 0.19, now, 0.5);
-    rainGain.gain.setTargetAtTime(isStorm ? 0.16 : 0.0, now, 0.6);
+
+    const windVol = isStorm ? 0.36 : isSnow ? 0.32 : isBlood ? 0.25 : isFog ? 0.14 : 0.19;
+    const rainVol = isStorm ? 0.2 : isRain ? 0.13 : 0.0;
+    const windFreq = isStorm ? 360 : isSnow ? 460 : isFog ? 180 : isBlood ? 210 : 250;
+
+    windGain.gain.setTargetAtTime(windVol, now, 0.5);
+    rainGain.gain.setTargetAtTime(rainVol, now, 0.5);
     if (windFilter) {
-      windFilter.frequency.setTargetAtTime(isStorm ? 340 : isBlood ? 210 : 250, now, 0.6);
+      windFilter.frequency.setTargetAtTime(windFreq, now, 0.6);
     }
   }
 

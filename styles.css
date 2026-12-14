@@ -248,20 +248,22 @@ html, body {
 }
 
 .dm-weather-row {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   gap: 4px;
 }
 
 .weather-btn {
+  flex: 1 1 22%;
   background: rgba(24, 18, 14, 0.85);
   border: 1px solid var(--border-brass);
   border-radius: 5px;
   color: var(--text-muted);
   font-family: var(--font-serif);
-  font-size: 11px;
-  padding: 4px 3px;
+  font-size: 10.5px;
+  padding: 4px 4px;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .weather-btn:hover { color: var(--parchment); border-color: var(--border-gold); }
